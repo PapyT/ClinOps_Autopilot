@@ -33,7 +33,7 @@ export default function LoginPage() {
           <Microscope className="text-[#F5C518]" size={24} />
           <div>
             <p className="font-bold text-gray-900 text-sm">ClinOps Autopilot</p>
-            <p className="text-gray-400 text-xs">Sentara Health Technologies</p>
+            <p className="text-gray-400 text-xs">Nexatria Technologies Ltd.</p>
           </div>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">

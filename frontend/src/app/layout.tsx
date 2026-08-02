@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'ClinOps Autopilot',
-  description: 'Adverse Event Management — Sentara Health Technologies',
+  description: 'Adverse Event Management, Nexatria Technologies Ltd.',
 }
 
 export default function RootLayout({

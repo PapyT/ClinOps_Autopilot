@@ -58,8 +58,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="ClinOps Autopilot API",
     description=(
-        "Omnichannel Clinical Trial Adverse Event Management — "
-        "Sentara Health Technologies"
+        "Omnichannel Clinical Trial Adverse Event Management, "
+        "Nexatria Technologies Ltd."
     ),
     version="1.0.0",
     lifespan=lifespan
