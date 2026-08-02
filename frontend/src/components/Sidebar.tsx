@@ -36,7 +36,7 @@ export function Sidebar({ role }: { role?: StaffRole }) {
                  ClinOps Autopilot
                </p>
                <p className="text-white/40 text-[10px]">
-                 Sentara Health Technologies
+                 Nexatria Technologies Ltd.
                </p>
              </div>
            </div>
