@@ -181,8 +181,8 @@ return (
   {ae.is_backdated && ae.backdated_gap_days > 0 && (
     <div className="bg-red-50 border border-red-400
                      text-red-800 text-sm px-3 py-2 rounded-lg">
-      ⚠️ <span className="font-semibold">Backdated Event</span>
-       {' '}— Letter written{' '}
+      ⚠️ <span className="font-semibold">Backdated Event:</span>
+       {' '}letter written{' '}
        <span className="font-semibold">
          {ae.backdated_gap_days} days ago
        </span>
@@ -233,7 +233,7 @@ return (
   ) : (
     <div className="bg-green-50 border border-green-100
                      rounded-lg px-3 py-2 text-sm text-gray-700">
-       {reply || '—'}
+       {reply || '-'}
     </div>
   )}
 </div>

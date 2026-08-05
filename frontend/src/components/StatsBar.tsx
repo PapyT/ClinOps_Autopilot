@@ -21,28 +21,28 @@ export function StatsBar() {
   const cards = [
     {
       label: 'Pending Approval',
-      value: stats?.pending_approvals ?? '—',
+      value: stats?.pending_approvals ?? '-',
       icon: Clock,
       colour: 'text-yellow-600',
       bg: 'bg-yellow-50',
     },
     {
       label: 'Total AEs',
-      value: stats?.total_aes ?? '—',
+      value: stats?.total_aes ?? '-',
       icon: FileText,
       colour: 'text-blue-600',
       bg: 'bg-blue-50',
     },
     {
       label: 'Severe Events',
-      value: stats?.severe_events ?? '—',
+      value: stats?.severe_events ?? '-',
       icon: Activity,
           colour: 'text-red-600',
           bg: 'bg-red-50',
         },
         {
           label: 'Open Signals',
-          value: stats?.open_signals ?? '—',
+          value: stats?.open_signals ?? '-',
           icon: AlertTriangle,
           colour: 'text-orange-600',
           bg: 'bg-orange-50',

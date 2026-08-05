@@ -1,174 +1,179 @@
-// frontend/src/app/page.tsx
+// frontend/src/app/letters/page.tsx
 'use client'
-import { useEffect, useState, useCallback } from 'react'
-import { PageLayout }    from '@/components/PageLayout'
-import { StatsBar }      from '@/components/StatsBar'
-import { SeverityBadge } from '@/components/SeverityBadge'
-import { AdverseEvent } from '@/lib/types'
-import {
-  channelIcon, channelLabel,
-  timeAgo, severityBorder
-} from '@/lib/utils'
+import { useState } from 'react'
+import { PageLayout } from '@/components/PageLayout'
+import { Mail, Upload, CheckCircle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { api }       from '@/lib/api'
-import Link from 'next/link'
-import {
-  AlertTriangle, Wifi, RefreshCw
-} from 'lucide-react'
 
-export default function InboxPage() {
-  const [events, setEvents] = useState<AdverseEvent[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filter, setFilter]   = useState<string>('ALL')
+const API = process.env.NEXT_PUBLIC_API_URL || 'https://clinops-autopilot.onrender.com'
 
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.tmf()
-      setEvents(data || [])
-    } catch (e) {
-      console.error(e)
-    } finally {
-      setLoading(false)
+export default function LettersPage() {
+  const [patientCode, setPatientCode] = useState('')
+  const [language, setLanguage]       = useState('English')
+  const [file, setFile]               = useState<File | null>(null)
+  const [uploading, setUploading]     = useState(false)
+  const [done, setDone]               = useState(false)
+  const [error, setError]             = useState('')
+
+  async function handleUpload() {
+    if (!file || !patientCode) {
+      setError('Please select a file and enter a patient code.')
+      return
     }
-  }, [])
+    setUploading(true)
+    setError('')
+    try {
+      // This is a multipart upload, so it can't go through lib/api.ts's
+      // JSON-only req() helper, that means the auth token has to be
+      // attached here explicitly. Missing this was the actual bug: the
+      // backend requires admin/coordinator/site_staff on this endpoint,
+      // and every upload was failing 401 with no token attached at all.
+      const { data: { session } } = await supabase.auth.getSession()
 
-  useEffect(() => {
-    load()
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('patient_code', patientCode)
+      formData.append('language', language)
 
-    // Real-time updates via Supabase
-    const channel = supabase
-      .channel('ae-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'adverse_events' },
-        () => load()
-      )
-      .subscribe()
+      const res = await fetch(`${API}/api/upload-letter`, {
+        method: 'POST',
+        headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
+        body: formData,
+      })
+      if (!res.ok) throw new Error('Upload failed')
+      setDone(true)
+    } catch (e: any) {
+      setError(e.message || 'Upload failed. Please try again.')
+    } finally {
+      setUploading(false)
+    }
+  }
 
-    return () => { supabase.removeChannel(channel) }
-  }, [load])
-const severities = ['ALL','Life-threatening','Severe','Moderate','Mild']
-
-const filtered = filter === 'ALL'
-  ? events
-  : events.filter(e => e.severity === filter)
-
-return (
-  <PageLayout
-    title="Live Inbox"
-    subtitle="All incoming patient messages — all channels, all languages"
-  >
-    <StatsBar />
-
-   {/* Filter tabs */}
-   <div className="flex gap-2 mb-5 flex-wrap">
-     {severities.map(s => (
-       <button
-         key={s}
-         onClick={() => setFilter(s)}
-         className={`px-3 py-1.5 rounded-full text-sm font-medium
-                     transition-colors ${
-           filter === s
-             ? 'bg-[#0A0F2C] text-white'
-             : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-         }`}
-       >
-         {s}
-         <span className="ml-1.5 text-xs opacity-60">
-           {s === 'ALL'
-             ? events.length
-             : events.filter(e => e.severity === s).length}
-         </span>
-       </button>
-     ))}
-     <button
-       onClick={load}
-       className="ml-auto px-3 py-1.5 rounded-full text-sm
-                  bg-white border border-gray-200 text-gray-600
-                  hover:bg-gray-50 flex items-center gap-1.5"
-     >
-       <RefreshCw size={13} />
-       Refresh
-     </button>
-</div>
-
-{/* Events list */}
-{loading ? (
-  <div className="text-center py-20 text-gray-400">
-    Loading...
-  </div>
-) : filtered.length === 0 ? (
-  <div className="text-center py-20 text-gray-400">
-    <Wifi size={40} className="mx-auto mb-3 opacity-30" />
-    <p>No events yet. Waiting for patient messages...</p>
-  </div>
-) : (
-  <div className="space-y-3">
-    {filtered.map(ae => (
-      <Link key={ae.id} href={`/approvals?id=${ae.id}`}>
-        <div className={`bg-white rounded-xl border border-gray-100
-                         border-l-4 ${severityBorder(ae.severity)}
-                         shadow-sm px-5 py-4 hover:shadow-md
-                         transition-shadow cursor-pointer`}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap min-w-0">
-              <span className="text-xl shrink-0">
-                {channelIcon(ae.channel)}
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-sm text-gray-900">
-                    {ae.patients?.patient_code ?? 'Unknown'}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    {ae.patients?.full_name}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    via {channelLabel(ae.channel)}
-                  </span>
-                  {ae.language_detected !== 'English' && (
-                    <span className="text-[10px] bg-indigo-50
-                                    text-indigo-700 px-2 py-0.5
-                                    rounded-full">
-                      {ae.language_detected}
-                    </span>
-                  )}
-                           </div>
-                           <p className="text-sm text-gray-500 mt-0.5 truncate">
-                             "{ae.original_message}"
-                           </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        {ae.trad_medicine_flag && (
-                           <span title="Traditional medicine detected">
-                             <AlertTriangle
-                               size={16}
-                               className="text-orange-500"
-                             />
-                           </span>
-                        )}
-                        <SeverityBadge severity={ae.severity} />
-                        <span className="text-xs text-gray-400 whitespace-nowrap">
-                           {timeAgo(ae.created_at)}
-                        </span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full
-                          font-medium ${
-                             ae.status === 'PENDING_APPROVAL'
-                               ? 'bg-yellow-100 text-yellow-700'
-                               : ae.status === 'APPROVED'
-                               ? 'bg-green-100 text-green-700'
-                               : 'bg-gray-100 text-gray-500'
-                           }`}>
-                           {ae.status.replace('_', ' ')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </PageLayout>
+  if (done) {
+    return (
+      <PageLayout
+        title="Physical Letters"
+        subtitle="Upload and process handwritten patient letters"
+      >
+        <div className="max-w-md text-center py-16 mx-auto">
+          <CheckCircle size={64} className="text-[#12B76A] mx-auto mb-4" />
+          <h2 className="text-xl font-semibold text-gray-900 mb-2">
+            Letter Submitted
+          </h2>
+          <p className="text-gray-500 text-sm mb-6">
+            The letter is being processed by ClinOps Autopilot.
+            It will appear in the Pending Approvals queue within
+            60 seconds.
+          </p>
+          <button
+            onClick={() => {
+              setDone(false)
+              setFile(null)
+              setPatientCode('')
+            }}
+            className="bg-[#071238] hover:bg-[#103B5D] text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors"
+          >
+            Upload Another Letter
+          </button>
+        </div>
+      </PageLayout>
     )
+  }
+
+  return (
+    <PageLayout
+      title="Physical Letters"
+      subtitle="Photograph and upload handwritten letters from patients"
+    >
+      <div className="max-w-lg">
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6 space-y-5">
+
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
+            <Mail size={24} className="text-[#00CDBA]" />
+            <div>
+              <p className="font-semibold text-gray-900">
+                Letter Intake Portal
+              </p>
+              <p className="text-xs text-gray-500">
+                For reception staff, total time under 90 seconds
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Patient Code *
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. PT-NG-0001"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
+              value={patientCode}
+              onChange={e => setPatientCode(e.target.value.toUpperCase())}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Letter Language *
+            </label>
+            <select
+              className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
+              value={language}
+              onChange={e => setLanguage(e.target.value)}
+            >
+              {[
+                'English', 'Yoruba', 'Igbo', 'Hausa',
+                'Hausa (Ajami script)', 'Arabic',
+                'Hindi', 'Chinese', 'French', 'Other'
+              ].map(l => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Letter Photo or Scan *
+            </label>
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 rounded-xl py-8 px-4 cursor-pointer hover:border-[#00CDBA] hover:bg-[#00CDBA]/5 transition-colors">
+              <Upload size={28} className="text-gray-300 mb-2" />
+              <p className="text-sm text-gray-500">
+                {file ? file.name : 'Click to select photo or scan'}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                JPG, PNG or PDF, both sides if needed
+              </p>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={e => setFile(e.target.files?.[0] || null)}
+              />
+            </label>
+          </div>
+
+          {error && (
+            <p className="text-sm text-[#F04438] bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
+
+          <button
+            onClick={handleUpload}
+            disabled={uploading || !file || !patientCode}
+            className="w-full bg-[#071238] hover:bg-[#103B5D] text-white font-semibold py-3 rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            <Upload size={16} />
+            {uploading ? 'Processing...' : 'Submit for Processing'}
+          </button>
+
+          <p className="text-xs text-gray-400 text-center">
+            The AI will transcribe, translate, classify, and route
+            this letter automatically. No further action needed.
+          </p>
+        </div>
+      </div>
+    </PageLayout>
+  )
 }
