@@ -1,102 +1,127 @@
-// frontend/src/app/reset-password/page.tsx
+// frontend/src/app/clock/page.tsx
 'use client'
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { supabase } from '@/lib/supabase'
+import { PageLayout }    from '@/components/PageLayout'
+import { SeverityBadge } from '@/components/SeverityBadge'
+import { AdverseEvent } from '@/lib/types'
+import { api }           from '@/lib/api'
+import { deadlineStatus, formatDate, channelIcon } from '@/lib/utils'
+import { Clock, AlertOctagon } from 'lucide-react'
 
-export default function ResetPasswordPage() {
-  const router = useRouter()
-  const [ready, setReady] = useState(false)
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [done, setDone] = useState(false)
+export default function ClockPage() {
+  const [events, setEvents] = useState<AdverseEvent[]>([])
+  const [loading, setLoading] = useState(true)
+  const [tick, setTick] = useState(0)
 
-  useEffect(() => {
-    // Supabase parses the recovery token out of the URL hash and fires
-    // this event once a session is established from it.
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') setReady(true)
-    })
-    // Covers the case where the token was already parsed before this
-    // listener attached.
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setReady(true)
-    })
-    return () => listener.subscription.unsubscribe()
-  }, [])
+    useEffect(() => {
+      api.clock()
+        .then(r => setEvents(r.data || []))
+        .catch(console.error)
+        .finally(() => setLoading(false))
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setError(null)
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters.')
-      return
-    }
-    if (password !== confirm) {
-      setError('Passwords do not match.')
-      return
-    }
-    setSubmitting(true)
-    const { error } = await supabase.auth.updateUser({ password })
-    setSubmitting(false)
-    if (error) {
-      setError(error.message)
-      return
-    }
-    setDone(true)
-    setTimeout(() => router.push('/'), 1500)
-  }
+        // Reload every 5 minutes
+ const dataI = setInterval(() => {
+   api.clock().then(r => setEvents(r.data || [])).catch(console.error)
+ }, 300_000)
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
-      <div className="w-full max-w-sm bg-white rounded-xl border border-gray-200 p-8 shadow-sm">
-        <div className="flex items-center gap-2 mb-6">
-          <img src="/clinops-icon.png" alt="" className="w-8 h-8" />
-          <div>
-            <p className="font-bold text-[#071238] text-sm">ClinOps Autopilot</p>
-            <p className="text-gray-400 text-xs">Nexatria Technologies Ltd.</p>
-          </div>
-        </div>
+ // Tick every minute to update countdowns
+ const tickI = setInterval(() => setTick(t => t + 1), 60_000)
 
-        {!ready ? (
-          <p className="text-sm text-gray-500">Verifying reset link...</p>
-        ) : done ? (
-          <p className="text-sm text-[#12B76A]">Password updated. Redirecting...</p>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">New password</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Confirm password</label>
-              <input
-                type="password"
-                required
-                value={confirm}
-                onChange={e => setConfirm(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
-              />
-            </div>
-            {error && <p className="text-sm text-[#F04438]">{error}</p>}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full bg-[#071238] hover:bg-[#103B5D] text-white text-sm font-medium rounded-lg py-2.5 disabled:opacity-50 transition-colors"
-            >
-              {submitting ? 'Updating...' : 'Update password'}
-            </button>
-          </form>
-        )}
+  return () => { clearInterval(dataI); clearInterval(tickI) }
+}, [])
+
+const sorted = [...events].sort((a, b) => {
+  if (!a.regulatory_deadline) return 1
+  if (!b.regulatory_deadline) return -1
+  return new Date(a.regulatory_deadline).getTime() -
+         new Date(b.regulatory_deadline).getTime()
+})
+
+return (
+  <PageLayout
+    title="Compliance Clock"
+    subtitle="Regulatory reporting deadlines, live countdown"
+  >
+    {loading ? (
+      <div className="text-center py-20 text-gray-400">Loading...</div>
+    ) : sorted.length === 0 ? (
+      <div className="text-center py-20 text-gray-400">
+        <Clock size={48} className="mx-auto mb-3 opacity-30" />
+        <p>No open deadlines. All reports are up to date.</p>
       </div>
-    </div>
-  )
+    ) : (
+      <div className="space-y-3 max-w-4xl">
+        {sorted.map(ae => {
+          const ds = ae.regulatory_deadline
+            ? deadlineStatus(ae.regulatory_deadline)
+            : null
+          const isOverdue = ds?.label === 'OVERDUE'
+
+         return (
+           <div
+             key={ae.id}
+             className={`bg-white rounded-xl border shadow-sm p-5
+               ${isOverdue
+                 ? 'border-red-300 bg-red-50'
+        : 'border-gray-100'}`}
+>
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center gap-3 min-w-0">
+        {isOverdue && (
+           <AlertOctagon
+             size={20}
+             className="text-red-500 shrink-0"
+           />
+        )}
+        <span className="text-lg shrink-0">
+           {channelIcon(ae.channel)}
+        </span>
+        <div className="min-w-0">
+           <div className="flex items-center gap-2 flex-wrap">
+             <span className="font-semibold text-sm">
+               {ae.patients?.patient_code}
+             </span>
+             <span className="text-xs text-gray-400">
+               {ae.patients?.full_name}
+             </span>
+             <SeverityBadge severity={ae.severity} />
+           </div>
+           <p className="text-xs text-gray-500 mt-0.5">
+             {ae.trials?.regulatory_body} ·{' '}
+             Drug: {ae.trials?.drug_name}
+             {ae.is_backdated && (
+               <span className="ml-2 text-red-500 font-medium">
+                 ⚠️ Backdated ({ae.backdated_gap_days}d ago)
+               </span>
+             )}
+           </p>
+        </div>
+      </div>
+
+      <div className="shrink-0 text-right">
+        {ds ? (
+          <div className={`px-4 py-2 rounded-lg ${ds.bg}`}>
+            <p className={`text-2xl font-bold ${ds.colour}`}>
+              {ds.label}
+            </p>
+            <p className="text-xs text-gray-500">
+              {ae.regulatory_deadline
+                                ? formatDate(ae.regulatory_deadline)
+                                : ''}
+                            </p>
+                          </div>
+                       ) : (
+                          <span className="text-gray-400 text-sm">
+                            No deadline set
+                          </span>
+                       )}
+                     </div>
+                   </div>
+                 </div>
+                )
+              })}
+            </div>
+          )}
+        </PageLayout>
+    )
 }

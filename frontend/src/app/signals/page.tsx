@@ -1,171 +1,109 @@
-// frontend/src/app/page.tsx
+// frontend/src/app/signals/page.tsx
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { PageLayout }    from '@/components/PageLayout'
-import { StatsBar }      from '@/components/StatsBar'
-import { SeverityBadge } from '@/components/SeverityBadge'
-import { AdverseEvent } from '@/lib/types'
+import { SafetySignal } from '@/lib/types'
+import { api }           from '@/lib/api'
+import { formatDate }    from '@/lib/utils'
 import {
-  channelIcon, channelLabel,
-  timeAgo, severityBorder
-} from '@/lib/utils'
-import { supabase } from '@/lib/supabase'
-import { api }       from '@/lib/api'
-import Link from 'next/link'
-import {
-  AlertTriangle, Wifi, RefreshCw
+  AlertTriangle, Users, Pill
 } from 'lucide-react'
 
-export default function InboxPage() {
-  const [events, setEvents] = useState<AdverseEvent[]>([])
+export default function SignalsPage() {
+  const [signals, setSignals] = useState<SafetySignal[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter]   = useState<string>('ALL')
 
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.tmf()
-      setEvents(data || [])
-    } catch (e) {
-      console.error(e)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    load()
-
-    // Real-time updates via Supabase
-    const channel = supabase
-      .channel('ae-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'adverse_events' },
-        () => load()
-      )
-      .subscribe()
-
-    return () => { supabase.removeChannel(channel) }
-  }, [load])
-const severities = ['ALL','Life-threatening','Severe','Moderate','Mild']
-
-const filtered = filter === 'ALL'
-  ? events
-  : events.filter(e => e.severity === filter)
+    useEffect(() => {
+      api.signals()
+    .then(r => setSignals(r.data || []))
+    .catch(console.error)
+    .finally(() => setLoading(false))
+}, [])
 
 return (
   <PageLayout
-    title="Live Inbox"
-    subtitle="All incoming patient messages, all channels, all languages"
+    title="Safety Signals"
+    subtitle="Cross-patient adverse event pattern detection"
   >
-    <StatsBar />
-
-   {/* Filter tabs */}
-   <div className="flex gap-2 mb-5 flex-wrap">
-     {severities.map(s => (
-       <button
-         key={s}
-         onClick={() => setFilter(s)}
-         className={`px-3 py-1.5 rounded-full text-sm font-medium
-                     transition-colors ${
-           filter === s
-             ? 'bg-[#071238] text-white'
-             : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-         }`}
-       >
-         {s}
-         <span className="ml-1.5 text-xs opacity-60">
-           {s === 'ALL'
-             ? events.length
-             : events.filter(e => e.severity === s).length}
-         </span>
-       </button>
-     ))}
-     <button
-       onClick={load}
-       className="ml-auto px-3 py-1.5 rounded-full text-sm
-                  bg-white border border-gray-200 text-gray-600
-                  hover:bg-gray-50 flex items-center gap-1.5"
-     >
-       <RefreshCw size={13} />
-       Refresh
-     </button>
+    {loading ? (
+      <div className="text-center py-20 text-gray-400">Loading...</div>
+    ) : signals.length === 0 ? (
+      <div className="text-center py-20 text-gray-400">
+        <AlertTriangle size={48} className="mx-auto mb-3 opacity-30" />
+        <p>No open safety signals detected.</p>
+      </div>
+    ) : (
+      <div className="space-y-4 max-w-3xl">
+        {signals.map(sig => (
+          <div
+            key={sig.id}
+            className="bg-white rounded-xl border border-orange-200
+                       border-l-4 border-l-orange-500 shadow-sm p-5"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle
+                  size={22}
+                  className="text-orange-500 mt-0.5 shrink-0"
+                />
+                <div>
+                  <p className="font-semibold text-gray-900">
+                    Safety Signal: {sig.signal_type.replace(/_/g,' ')}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Detected {formatDate(sig.detection_time)}
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs bg-orange-100 text-orange-700
+                               px-2.5 py-1 rounded-full font-medium
+                               shrink-0">
+    {sig.status}
+  </span>
 </div>
 
-{/* Events list */}
-{loading ? (
-  <div className="text-center py-20 text-gray-400">
-    Loading...
+<div className="mt-4 grid grid-cols-3 gap-3">
+  <div className="bg-gray-50 rounded-lg p-3 text-center">
+    <Users size={18} className="mx-auto text-gray-400 mb-1" />
+    <p className="text-2xl font-bold text-gray-900">
+      {sig.affected_patient_count}
+    </p>
+    <p className="text-xs text-gray-500">Patients affected</p>
   </div>
-) : filtered.length === 0 ? (
-  <div className="text-center py-20 text-gray-400">
-    <Wifi size={40} className="mx-auto mb-3 opacity-30" />
-    <p>No events yet. Waiting for patient messages...</p>
+  <div className="bg-gray-50 rounded-lg p-3">
+    <p className="text-[10px] uppercase text-gray-400
+                  font-medium mb-1">
+      Common symptoms
+    </p>
+    <div className="flex flex-wrap gap-1">
+      {sig.common_symptoms.map(s => (
+        <span key={s}
+          className="text-xs bg-blue-50 text-blue-700
+                     px-2 py-0.5 rounded-full">
+          {s}
+        </span>
+      ))}
+    </div>
   </div>
-) : (
-  <div className="space-y-3">
-    {filtered.map(ae => (
-      <Link key={ae.id} href={`/approvals?id=${ae.id}`}>
-        <div className={`bg-white rounded-xl border border-gray-100
-                         border-l-4 ${severityBorder(ae.severity)}
-                         shadow-sm px-5 py-4 hover:shadow-md
-                         transition-shadow cursor-pointer`}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap min-w-0">
-              <span className="text-xl shrink-0">
-                {channelIcon(ae.channel)}
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-sm text-gray-900">
-                    {ae.patients?.patient_code ?? 'Unknown'}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    {ae.patients?.full_name}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    via {channelLabel(ae.channel)}
-                  </span>
-                  {ae.language_detected !== 'English' && (
-                    <span className="text-[10px] bg-indigo-50
-                                    text-indigo-700 px-2 py-0.5
-                                    rounded-full">
-                      {ae.language_detected}
-                    </span>
-                  )}
-                           </div>
-                           <p className="text-sm text-gray-500 mt-0.5 truncate">
-                             "{ae.original_message}"
-                           </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        {ae.trad_medicine_flag && (
-                           <span title="Traditional medicine detected">
-                             <AlertTriangle
-                               size={16}
-                               className="text-orange-500"
-                             />
-                           </span>
-                        )}
-                        <SeverityBadge severity={ae.severity} />
-                        <span className="text-xs text-gray-400 whitespace-nowrap">
-                           {timeAgo(ae.created_at)}
-                        </span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full
-                          font-medium ${
-                             ae.status === 'PENDING_APPROVAL'
-                               ? 'bg-yellow-100 text-yellow-700'
-                               : ae.status === 'APPROVED'
-                               ? 'bg-green-100 text-green-700'
-                               : 'bg-gray-100 text-gray-500'
-                           }`}>
-                           {ae.status.replace('_', ' ')}
-                        </span>
-                      </div>
-                    </div>
+  <div className="bg-gray-50 rounded-lg p-3">
+    <Pill size={16} className="text-gray-400 mb-1" />
+    <p className="text-[10px] uppercase text-gray-400
+                  font-medium">
+      Drug batch
+    </p>
+    <p className="text-sm font-semibold text-gray-700">
+      {sig.drug_batch || 'Multiple / Unknown'}
+    </p>
+  </div>
+</div>
+
+<div className="mt-4 bg-orange-50 border border-orange-100
+                rounded-lg px-4 py-3 text-sm text-orange-900
+                leading-relaxed">
+  <span className="font-semibold">Recommendation: </span>
+                    {sig.recommendation}
                   </div>
-                </Link>
+                </div>
               ))}
             </div>
           )}

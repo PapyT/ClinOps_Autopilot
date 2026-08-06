@@ -1,193 +1,179 @@
-// frontend/src/app/analytics/page.tsx
+// frontend/src/app/letters/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { PageLayout } from '@/components/PageLayout'
-import { StatsBar }   from '@/components/StatsBar'
-import { api }        from '@/lib/api'
-import {
-  LineChart, Line, BarChart, Bar,
-  XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend,
-  PieChart, Pie, Cell
-} from 'recharts'
-import { format, subDays } from 'date-fns'
+import { Mail, Upload, CheckCircle } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
 
-const SEVERITY_COLOURS = {
-  'Life-threatening': '#DC2626',
-  'Severe':           '#EA580C',
-  'Moderate':         '#CA8A04',
-  'Mild':             '#16A34A',
-}
+const API = process.env.NEXT_PUBLIC_API_URL || 'https://clinops-autopilot.onrender.com'
 
-const CHANNEL_COLOURS = [
-  '#00CDBA','#12B76A','#7C3AED','#59E0FF','#F79009'
-]
+export default function LettersPage() {
+  const [patientCode, setPatientCode] = useState('')
+  const [language, setLanguage]       = useState('English')
+  const [file, setFile]               = useState<File | null>(null)
+  const [uploading, setUploading]     = useState(false)
+  const [done, setDone]               = useState(false)
+  const [error, setError]             = useState('')
 
-export default function AnalyticsPage() {
-const [raw, setRaw]     = useState<any[]>([])
-const [loading, setLoading] = useState(true)
+  async function handleUpload() {
+    if (!file || !patientCode) {
+      setError('Please select a file and enter a patient code.')
+      return
+    }
+    setUploading(true)
+    setError('')
+    try {
+      // This is a multipart upload, so it can't go through lib/api.ts's
+      // JSON-only req() helper, that means the auth token has to be
+      // attached here explicitly. Missing this was the actual bug: the
+      // backend requires admin/coordinator/site_staff on this endpoint,
+      // and every upload was failing 401 with no token attached at all.
+      const { data: { session } } = await supabase.auth.getSession()
 
-useEffect(() => {
-  api.analytics()
-    .then(r => setRaw(r.data || []))
-    .catch(console.error)
-    .finally(() => setLoading(false))
-}, [])
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('patient_code', patientCode)
+      formData.append('language', language)
 
-// ── Build severity trend (last 7 days) ───────────────
-const trendData = Array.from({ length: 7 }, (_, i) => {
-  const d = subDays(new Date(), 6 - i)
-  const ds = format(d, 'yyyy-MM-dd')
-  const dayEvents = raw.filter(e =>
-    e.created_at?.startsWith(ds)
-  )
-  return {
-    date: format(d, 'dd MMM'),
-    Mild: dayEvents.filter(e => e.severity === 'Mild').length,
-    Moderate: dayEvents.filter(e => e.severity === 'Moderate').length,
-    Severe: dayEvents.filter(e => e.severity === 'Severe').length,
-    'Life-threatening': dayEvents.filter(
-      e => e.severity === 'Life-threatening'
-    ).length,
+      const res = await fetch(`${API}/api/upload-letter`, {
+        method: 'POST',
+        headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
+        body: formData,
+      })
+      if (!res.ok) throw new Error('Upload failed')
+      setDone(true)
+    } catch (e: any) {
+      setError(e.message || 'Upload failed. Please try again.')
+    } finally {
+      setUploading(false)
+    }
   }
-})
 
-// ── Build channel distribution ────────────────────────
-const channelCounts: Record<string, number> = {}
-raw.forEach(e => {
-  channelCounts[e.channel] = (channelCounts[e.channel] || 0) + 1
-})
-const channelData = Object.entries(channelCounts).map(
-  ([name, value]) => ({ name, value })
-)
+  if (done) {
+    return (
+      <PageLayout
+        title="Physical Letters"
+        subtitle="Upload and process handwritten patient letters"
+      >
+        <div className="max-w-md text-center py-16 mx-auto">
+          <CheckCircle size={64} className="text-[#12B76A] mx-auto mb-4" />
+          <h2 className="text-xl font-semibold text-gray-900 mb-2">
+            Letter Submitted
+          </h2>
+          <p className="text-gray-500 text-sm mb-6">
+            The letter is being processed by ClinOps Autopilot.
+            It will appear in the Pending Approvals queue within
+            60 seconds.
+          </p>
+          <button
+            onClick={() => {
+              setDone(false)
+              setFile(null)
+              setPatientCode('')
+            }}
+            className="bg-[#071238] hover:bg-[#103B5D] text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors"
+          >
+            Upload Another Letter
+          </button>
+        </div>
+      </PageLayout>
+    )
+  }
 
-// ── Build category breakdown ──────────────────────────
-const catCounts: Record<string, number> = {}
-raw.forEach(e => {
-  catCounts[e.category] = (catCounts[e.category] || 0) + 1
-})
-const catData = Object.entries(catCounts).map(
-    ([name, count]) => ({ name, count })
-)
-
-if (loading) {
   return (
-    <PageLayout title="Analytics">
-      <div className="text-center py-20 text-gray-400">Loading...</div>
+    <PageLayout
+      title="Physical Letters"
+      subtitle="Photograph and upload handwritten letters from patients"
+    >
+      <div className="max-w-lg">
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6 space-y-5">
+
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
+            <Mail size={24} className="text-[#00CDBA]" />
+            <div>
+              <p className="font-semibold text-gray-900">
+                Letter Intake Portal
+              </p>
+              <p className="text-xs text-gray-500">
+                For reception staff, total time under 90 seconds
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Patient Code *
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. PT-NG-0001"
+              className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
+              value={patientCode}
+              onChange={e => setPatientCode(e.target.value.toUpperCase())}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Letter Language *
+            </label>
+            <select
+              className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#00CDBA]"
+              value={language}
+              onChange={e => setLanguage(e.target.value)}
+            >
+              {[
+                'English', 'Yoruba', 'Igbo', 'Hausa',
+                'Hausa (Ajami script)', 'Arabic',
+                'Hindi', 'Chinese', 'French', 'Other'
+              ].map(l => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Letter Photo or Scan *
+            </label>
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 rounded-xl py-8 px-4 cursor-pointer hover:border-[#00CDBA] hover:bg-[#00CDBA]/5 transition-colors">
+              <Upload size={28} className="text-gray-300 mb-2" />
+              <p className="text-sm text-gray-500">
+                {file ? file.name : 'Click to select photo or scan'}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                JPG, PNG or PDF, both sides if needed
+              </p>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={e => setFile(e.target.files?.[0] || null)}
+              />
+            </label>
+          </div>
+
+          {error && (
+            <p className="text-sm text-[#F04438] bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
+
+          <button
+            onClick={handleUpload}
+            disabled={uploading || !file || !patientCode}
+            className="w-full bg-[#071238] hover:bg-[#103B5D] text-white font-semibold py-3 rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            <Upload size={16} />
+            {uploading ? 'Processing...' : 'Submit for Processing'}
+          </button>
+
+          <p className="text-xs text-gray-400 text-center">
+            The AI will transcribe, translate, classify, and route
+            this letter automatically. No further action needed.
+          </p>
+        </div>
+      </div>
     </PageLayout>
   )
-}
-
-return (
-  <PageLayout
-    title="Analytics"
-    subtitle="Adverse event trends, channel distribution, and compliance metrics"
-  >
-    <StatsBar />
-
-     <div className="grid grid-cols-1 gap-6">
-
-       {/* Severity trend */}
-       <div className="bg-white rounded-xl border border-gray-100
-                       shadow-sm p-6">
-         <h3 className="font-semibold text-gray-900 mb-4">
-           Events by Severity, Last 7 Days
-         </h3>
-         <ResponsiveContainer width="100%" height={280}>
-           <LineChart data={trendData}>
-             <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-             <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-             <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-             <Tooltip />
-             <Legend />
-             {Object.entries(SEVERITY_COLOURS).map(([s, c]) => (
-               <Line
-                 key={s}
-                 type="monotone"
-                 dataKey={s}
-                 stroke={c}
-                 strokeWidth={2}
-                 dot={{ r: 4 }}
-               />
-             ))}
-    </LineChart>
-  </ResponsiveContainer>
-</div>
-
-<div className="grid grid-cols-2 gap-6">
-  {/* Channel distribution */}
-  <div className="bg-white rounded-xl border border-gray-100
-                   shadow-sm p-6">
-    <h3 className="font-semibold text-gray-900 mb-4">
-      Events by Channel
-    </h3>
-    {channelData.length === 0 ? (
-      <p className="text-gray-400 text-sm py-8 text-center">
-        No data yet
-      </p>
-    ) : (
-      <ResponsiveContainer width="100%" height={220}>
-        <PieChart>
-          <Pie
-            data={channelData}
-            dataKey="value"
-            nameKey="name"
-            cx="50%"
-            cy="50%"
-            outerRadius={80}
-            label={({ name, value }) => `${name}: ${value}`}
-            labelLine={false}
-          >
-            {channelData.map((_, i) => (
-               <Cell
-                 key={i}
-                 fill={CHANNEL_COLOURS[i % CHANNEL_COLOURS.length]}
-               />
-            ))}
-          </Pie>
-          <Tooltip />
-        </PieChart>
-      </ResponsiveContainer>
-    )}
-  </div>
-
-  {/* Category breakdown */}
-  <div className="bg-white rounded-xl border border-gray-100
-                             shadow-sm p-6">
-               <h3 className="font-semibold text-gray-900 mb-4">
-                 Events by Category
-               </h3>
-               {catData.length === 0 ? (
-                 <p className="text-gray-400 text-sm py-8 text-center">
-                   No data yet
-                 </p>
-               ) : (
-                 <ResponsiveContainer width="100%" height={220}>
-                   <BarChart data={catData} layout="vertical">
-                     <CartesianGrid
-                       strokeDasharray="3 3"
-                       stroke="#F1F5F9"
-                       horizontal={false}
-                     />
-                     <XAxis type="number"
-                       tick={{ fontSize: 11 }}
-                       allowDecimals={false}
-                     />
-                     <YAxis
-                       type="category"
-                       dataKey="name"
-                       tick={{ fontSize: 11 }}
-                       width={120}
-                     />
-                     <Tooltip />
-                     <Bar dataKey="count" fill="#9B8EC4" radius={[0,4,4,0]} />
-                   </BarChart>
-                 </ResponsiveContainer>
-               )}
-             </div>
-           </div>
-
-          </div>
-        </PageLayout>
-    )
 }
