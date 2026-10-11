@@ -2,7 +2,7 @@
 
 ## Core workflow
 
-Hospital code → hospital profile → sign-in → mandatory temporary-password change → role workspace. Only the hospital ID/code is saved in localStorage. Auth sessions are memory-only, so a page reload or return visit requires sign-in; idle/background locks also sign out. Hospital codes are selectors, not secrets granting patient access.
+ClinOps Autopilot landing page (`/`) → hospital entry (`/hospital`) → hospital profile → sign-in (`/login`) → mandatory temporary-password change → role workspace. Only the hospital ID/code is saved in localStorage. Auth sessions are memory-only, so a page reload or return visit requires sign-in; idle/background locks also sign out. Hospital codes are selectors, not secrets granting patient access.
 
 Participant receipt → atomic case/message/private attachments/audit/job → durable worker → original evidence plus AI suggestions → human review → follow-up, recorded submission, or closure. Follow-ups preserve all messages and reopen completed cases. Idempotency keys reject reuse with different content. Staff decisions use optimistic versions and valid transitions. Edited reply text is committed with the decision. Assessment output never overwrites human-reviewed severity. Intensity, seriousness criteria, expectedness, urgency and report category are separate fields.
 

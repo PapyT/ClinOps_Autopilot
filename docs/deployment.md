@@ -1,6 +1,6 @@
 # Deployment and migration
 
-This upgrade is a source-code deliverable. No ClinOps production Supabase project or hosting deployment was identified among the connected resources, so no production database was modified and no live rollout is claimed.
+This upgrade is a source-code deliverable. The Vercel frontend project is `clin-ops-autopilot` (https://clin-ops-autopilot.vercel.app). Its details and deployments are currently inaccessible to the connected credential: Vercel returns 403 for the `sentara-health` team scope. No production database was modified and no live rollout is claimed. A ClinOps Supabase/backend project still needs to be identified before the v2 hospital login can be released.
 
 ## Required services
 

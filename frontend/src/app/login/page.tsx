@@ -21,7 +21,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!loading && !hospital) router.replace("/");
+    if (!loading && !hospital) router.replace("/hospital");
     if (member)
       router.replace(
         member.must_change_password
@@ -75,7 +75,7 @@ export default function Login() {
       <main className="login-main">
         <button
           className="text-btn switch-hospital"
-          onClick={() => void forget().then(() => router.replace("/"))}
+          onClick={() => void forget().then(() => router.replace("/hospital"))}
         >
           <ArrowLeft size={16} /> Switch hospital
         </button>

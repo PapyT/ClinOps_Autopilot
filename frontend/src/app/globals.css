@@ -2420,3 +2420,132 @@ tbody tr:hover {
     transform: none;
   }
 }
+
+.landing-nav {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.landing-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.landing-hero {
+  padding-top: 32px;
+  padding-bottom: 36px;
+}
+.landing-tagline {
+  font-size: clamp(20px, 2.1vw, 29px);
+  line-height: 1.3;
+  font-weight: 600;
+  max-width: 520px;
+}
+.landing-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin: 28px 0;
+}
+.landing-visual {
+  align-self: center;
+  min-width: 0;
+  padding: 20px 30px;
+}
+.landing-visual .entry-art {
+  height: 290px;
+  margin-top: 10px;
+}
+.landing-media {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 22px;
+  margin-top: 22px;
+  color: var(--muted);
+}
+.landing-media span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.landing-how {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 40px 48px 60px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 30px;
+}
+.landing-how h2 {
+  font-size: clamp(24px, 3vw, 36px);
+  letter-spacing: -0.7px;
+}
+.landing-steps {
+  list-style: none;
+  padding: 0;
+  margin: 32px 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 34px;
+}
+.landing-steps li {
+  position: relative;
+  padding-right: 22px;
+}
+.landing-steps li > svg {
+  color: var(--mint);
+}
+.landing-step-number {
+  position: absolute;
+  right: 22px;
+  top: -4px;
+  color: #d7dee8;
+  font-size: 30px;
+  font-weight: 800;
+}
+.landing-steps h3 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.landing-steps p,
+.landing-return {
+  color: var(--muted);
+}
+.landing-return {
+  max-width: 600px;
+}
+.landing-visual .art-card-one {
+  left: 0;
+}
+.landing-visual .art-card-two {
+  right: 0;
+}
+@media (max-width: 760px) {
+  .landing-nav {
+    gap: 16px;
+  }
+  .landing-nav > a:first-child {
+    display: none;
+  }
+  .landing-visual {
+    padding: 0 10px;
+  }
+  .landing-how {
+    padding: 32px 24px;
+  }
+  .landing-steps {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .landing-steps li {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .landing-visual .entry-art {
+    height: 230px;
+  }
+  .landing-media {
+    margin-bottom: 22px;
+  }
+}
