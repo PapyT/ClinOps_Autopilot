@@ -326,7 +326,7 @@ revoke all on function clinops_alert(uuid,uuid,text,text,text),clinops_complete_
 grant execute on function clinops_alert(uuid,uuid,text,text,text),clinops_complete_assessment(uuid,uuid,jsonb,text),clinops_monitor() to service_role;
 
 -- Audit entries are append-only, including for service-role requests.
-create or replace function clinops_private.immutable_audit() returns trigger language plpgsql as $$
+create or replace function clinops_private.immutable_audit() returns trigger language plpgsql set search_path=pg_catalog as $$
 begin raise exception 'Audit entries cannot be changed'; end $$;
 drop trigger if exists clinops_immutable_audit on clinops_audit;
 create trigger clinops_immutable_audit before update or delete on clinops_audit for each row execute function clinops_private.immutable_audit();
