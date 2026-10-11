@@ -1,0 +1,230 @@
+"""API contract tests; no live credentials or production data required."""
+
+import sys
+import types
+from pathlib import Path
+from uuid import uuid4
+from unittest.mock import MagicMock
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+fake_db = types.ModuleType("database.client")
+fake_db.supabase = MagicMock()
+sys.modules["database.client"] = fake_db
+from main import app
+from portal import api, security, integrations, worker
+from portal.models import Report, Upload, Assessment, Decision, Account
+from portal.security import Identity
+
+H = str(uuid4())
+MID = str(uuid4())
+PID = str(uuid4())
+CID = str(uuid4())
+user = Identity(
+    str(uuid4()),
+    {"id": MID, "role": "participant", "must_change_password": False},
+    {"id": H},
+    {"id": PID},
+)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    fake_db.supabase.reset_mock(return_value=True, side_effect=True)
+    app.dependency_overrides[security.ready] = lambda: user
+    app.dependency_overrides[security.staff] = lambda: user
+    monkeypatch.setattr(api, "limited", lambda *a, **k: None)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+def payload():
+    return {"body": "My symptoms are worse", "idempotency_key": str(uuid4())}
+
+
+def test_report_failure_does_not_acknowledge_receipt(client):
+    fake_db.supabase.rpc.return_value.execute.side_effect = RuntimeError(
+        "database unavailable"
+    )
+    r = client.post("/api/v2/reports", json=payload())
+    assert r.status_code == 503
+    assert "not saved" in r.json()["detail"]
+
+
+def test_empty_report_is_rejected_before_writing(client):
+    r = client.post("/api/v2/reports", json={**payload(), "body": "  "})
+    assert r.status_code == 422
+    fake_db.supabase.rpc.assert_not_called()
+
+
+def test_report_success_is_atomic_and_tenant_scoped(client):
+    fake_db.supabase.rpc.return_value.execute.side_effect = None
+    fake_db.supabase.rpc.return_value.execute.return_value = types.SimpleNamespace(
+        data={"case_id": CID, "duplicate": False}
+    )
+    assert client.post("/api/v2/reports", json=payload()).status_code == 201
+    name, args = fake_db.supabase.rpc.call_args.args
+    assert (
+        name == "clinops_submit"
+        and args["h"] == H
+        and args["p"] == PID
+        and args["actor"] == MID
+    )
+
+
+def test_participant_detail_hides_internal_analysis(client, monkeypatch):
+    monkeypatch.setattr(
+        api,
+        "case_access",
+        lambda *_: {
+            "id": CID,
+            "state": "NEW",
+            "version": 1,
+            "participant_id": PID,
+            "severity": "Severe",
+            "ai_assessment": {"summary": "internal"},
+        },
+    )
+    fake_db.supabase.table.return_value.select.return_value.eq.return_value.eq.return_value.order.return_value.execute.return_value = types.SimpleNamespace(
+        data=[
+            {
+                "id": str(uuid4()),
+                "direction": "inbound",
+                "body": "hello",
+                "assessment": {"summary": "internal"},
+                "transcript": "staff only",
+                "clinops_attachments": [],
+            }
+        ]
+    )
+    r = client.get("/api/v2/cases/" + CID)
+    assert r.status_code == 200 and "ai_assessment" not in r.json()["case"]
+    assert "assessment" not in r.json()["messages"][0] and r.json()["audit"] == []
+
+
+def test_foreign_or_other_participant_case_is_hidden(monkeypatch):
+    monkeypatch.setattr(
+        security, "one", lambda *a, **kw: {"participant_id": str(uuid4())}
+    )
+    with pytest.raises(HTTPException) as e:
+        security.case_access(CID, user)
+    assert e.value.status_code == 404
+
+
+def test_role_and_password_gates():
+    with pytest.raises(HTTPException):
+        security.staff(user)
+    locked = Identity(
+        user.user_id,
+        {**user.membership, "must_change_password": True},
+        user.hospital,
+        user.participant,
+    )
+    with pytest.raises(HTTPException):
+        security.ready(locked)
+
+
+def test_wrong_hospital_membership_cannot_authenticate(monkeypatch):
+    fake_db.supabase.auth.get_user.return_value = types.SimpleNamespace(
+        user=types.SimpleNamespace(id=user.user_id)
+    )
+    monkeypatch.setattr(
+        security,
+        "one",
+        lambda table, **kw: {"id": H} if table == "clinops_hospitals" else None,
+    )
+    with pytest.raises(HTTPException) as e:
+        security.identity("Bearer verified-token", uuid4())
+    assert e.value.status_code == 403
+
+
+def test_unconfigured_ai_requires_manual_review(monkeypatch):
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    result = worker.ai_text("Unclear message", {"name": "Trial"})
+    assert result.severity == "Unassessed" and result.uncertainties
+
+
+def test_untrusted_media_urls_are_rejected():
+    for url in [
+        "http://lookaside.fbsbx.com/x",
+        "https://127.0.0.1/x",
+        "https://example.com/x",
+        "https://lookaside.fbsbx.com:8443/x",
+    ]:
+        with pytest.raises(ValueError):
+            worker.secure_download(url)
+
+
+def test_inbound_authentication_precedes_receipt(client, monkeypatch):
+    monkeypatch.setattr(
+        integrations,
+        "configuration",
+        lambda _: ({"provider": "email", "hospital_id": H}, "secret"),
+    )
+    r = client.post(
+        "/api/v2/inbound/" + str(uuid4()),
+        json={"source_id": "1", "sender": "person@example.com", "body": "message"},
+    )
+    assert r.status_code == 403
+    fake_db.supabase.table.assert_not_called()
+
+
+def test_failed_inbound_receipt_requires_provider_retry(client, monkeypatch):
+    monkeypatch.setattr(
+        integrations,
+        "configuration",
+        lambda _: (
+            {"id": str(uuid4()), "provider": "email", "hospital_id": H},
+            "secret",
+        ),
+    )
+    fake_db.supabase.table.return_value.insert.return_value.execute.side_effect = (
+        RuntimeError("offline")
+    )
+    r = client.post(
+        "/api/v2/inbound/" + str(uuid4()),
+        headers={"Authorization": "Bearer secret"},
+        json={"source_id": "1", "sender": "person@example.com", "body": "message"},
+    )
+    assert r.status_code == 503
+
+
+def test_signed_upload_ownership_is_enforced(client, monkeypatch):
+    monkeypatch.setattr(api, "one", lambda *a, **kw: None)
+    assert (
+        client.post("/api/v2/uploads/" + str(uuid4()) + "/complete").status_code == 404
+    )
+
+
+def test_invalid_ai_output_and_file_metadata_are_rejected():
+    with pytest.raises(ValidationError):
+        Assessment.model_validate({"severity": "definitely fatal", "confidence": 99})
+    with pytest.raises(ValidationError):
+        Upload(filename="bad.html", content_type="text/html", size_bytes=100)
+    with pytest.raises(ValidationError):
+        Upload(filename="large.mp4", content_type="video/mp4", size_bytes=52428801)
+    aid = uuid4()
+    with pytest.raises(ValidationError):
+        Report(body="", idempotency_key=uuid4(), attachment_ids=[aid, aid])
+    with pytest.raises(ValidationError):
+        Decision(
+            expected_version=1,
+            state="APPROVED",
+            regulatory_deadline="2026-10-12T10:00:00",
+        )
+
+
+def test_contact_matching_normalises_phone_and_email():
+    account = Account(
+        full_name="Test Person",
+        login_name="person.1",
+        phone="+234 801-234-5678",
+        email=" Person@Example.com ",
+    )
+    assert account.phone == "+2348012345678" and account.email == "person@example.com"
+    with pytest.raises(ValidationError):
+        Account(full_name="Test", login_name="test", phone="08012345678")

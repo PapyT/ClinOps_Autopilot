@@ -1,0 +1,11 @@
+{
+  "name": "clinops-platform-checks",
+  "private": true,
+  "scripts": {
+    "test:db": "node tests/database.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "prettier": "3.9.10"
+  }
+}
