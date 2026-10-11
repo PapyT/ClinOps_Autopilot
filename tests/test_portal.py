@@ -46,6 +46,21 @@ def payload():
     return {"body": "My symptoms are worse", "idempotency_key": str(uuid4())}
 
 
+def test_worker_shutdown_stops_claiming_between_queues(monkeypatch):
+    import threading
+
+    shutdown = threading.Event()
+    db = MagicMock()
+    item = {"id": str(uuid4()), "lease_token": str(uuid4())}
+    db.rpc.return_value.execute.return_value.data = item
+    monkeypatch.setattr(worker, "supabase", db)
+    monkeypatch.setattr(worker, "ingest", lambda item: shutdown.set())
+    worker.tick(shutdown)
+    claims = [call for call in db.rpc.call_args_list if call.args[0] == "clinops_claim"]
+    assert len(claims) == 1
+    assert claims[0].args[1]["queue_name"] == "clinops_unmatched"
+
+
 def test_report_failure_does_not_acknowledge_receipt(client):
     fake_db.supabase.rpc.return_value.execute.side_effect = RuntimeError(
         "database unavailable"

@@ -8,10 +8,10 @@ import hashlib
 import json
 import logging
 import os
+import signal
 from uuid import uuid4
 import subprocess
 import tempfile
-import time
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -520,10 +520,12 @@ def keep_lease(queue, item):
         thread.join(timeout=2)
 
 
-def tick():
+def tick(shutdown=None):
     # Failed leases at the attempt limit are surfaced instead of remaining stuck.
     now = datetime.now(timezone.utc).isoformat()
     for queue in ("clinops_unmatched", "clinops_jobs", "clinops_outbox"):
+        if shutdown is not None and shutdown.is_set():
+            break
         supabase.table(queue).update(
             {
                 "state": "failed",
@@ -560,11 +562,23 @@ def tick():
     supabase.rpc("clinops_monitor", {}).execute()
 
 
-if __name__ == "__main__":
+def main():
     logging.basicConfig(level=logging.INFO)
-    while True:
+    shutdown = threading.Event()
+
+    def stop(signum, frame):
+        log.info("Worker stopping after its current job")
+        shutdown.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    while not shutdown.is_set():
         try:
-            tick()
+            tick(shutdown)
         except Exception:
             log.exception("Worker cycle failed")
-        time.sleep(5)
+        shutdown.wait(5)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,53 @@
+# Staging rollout: select feature/hospital-platform when creating this Blueprint.
+# The API uses free compute; the always-on worker requires paid compute.
+services:
+  - type: web
+    name: clinops-hospital-api
+    runtime: docker
+    repo: https://github.com/PapyT/ClinOps_Autopilot
+    branch: feature/hospital-platform
+    region: oregon
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python main.py
+    healthCheckPath: /api/v2/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: SUPABASE_URL
+        value: https://pazuavxernrcjsxfczzc.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CLINOPS_ALLOWED_ORIGINS
+        value: https://clin-ops-autopilot.vercel.app,https://clin-ops-autopilot-sentara-health.vercel.app,https://clin-ops-autopilot-git-feature-hospital-platform-sentara-health.vercel.app
+      - key: CLINOPS_MEDIA_HOSTS
+        value: lookaside.fbsbx.com
+      - key: PYTHONUNBUFFERED
+        value: "1"
+  - type: worker
+    name: clinops-hospital-worker
+    runtime: docker
+    repo: https://github.com/PapyT/ClinOps_Autopilot
+    branch: feature/hospital-platform
+    region: oregon
+    plan: 0.5c-512mb
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python -m portal.worker
+    autoDeployTrigger: checksPass
+    maxShutdownDelaySeconds: 300
+    envVars:
+      - key: SUPABASE_URL
+        fromService:
+          name: clinops-hospital-api
+          type: web
+          envVarKey: SUPABASE_URL
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        fromService:
+          name: clinops-hospital-api
+          type: web
+          envVarKey: SUPABASE_SERVICE_ROLE_KEY
+      - key: CLINOPS_MEDIA_HOSTS
+        value: lookaside.fbsbx.com
+      - key: PYTHONUNBUFFERED
+        value: "1"
