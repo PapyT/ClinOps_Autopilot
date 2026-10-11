@@ -1,0 +1,14 @@
+services:
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: python -m portal.worker
+    environment:
+      SUPABASE_URL: https://pazuavxernrcjsxfczzc.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Run start-worker.ps1 or set the server key in your shell}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      PYTHONUNBUFFERED: "1"
+    restart: "no"
+    stop_grace_period: 5m
