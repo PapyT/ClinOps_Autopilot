@@ -1,0 +1,258 @@
+import { createClient } from "@supabase/supabase-js";
+
+export const configured = Boolean(
+  process.env.NEXT_PUBLIC_SUPABASE_URL &&
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
+  process.env.NEXT_PUBLIC_API_URL,
+);
+export const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || "https://unconfigured.supabase.co",
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "unconfigured",
+  {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    },
+  },
+);
+export const BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+export const HOSPITAL_KEY = "clinops.hospital.v2";
+export interface Hospital {
+  id: string;
+  name: string;
+  entry_code: string;
+  city: string;
+  support_phone: string;
+  support_email: string;
+  emergency_message: string;
+}
+export interface Member {
+  id: string;
+  full_name: string;
+  role: "admin" | "staff" | "participant";
+  login_name: string;
+  active: boolean;
+  must_change_password: boolean;
+}
+export interface Participant {
+  id: string;
+  membership_id: string;
+  participant_code: string;
+  trial_id: string;
+  language: string;
+  email?: string;
+  phone?: string;
+  clinops_memberships?: Member;
+  clinops_trials?: { name: string };
+}
+export interface Trial {
+  id: string;
+  name: string;
+  drug_name: string;
+  protocol_reference: string;
+  active: boolean;
+}
+export interface Case {
+  id: string;
+  state: string;
+  severity?: string;
+  urgency?: string;
+  category?: string;
+  assessment_state?: string;
+  symptoms?: string[];
+  seriousness_criteria?: string[];
+  expectedness?: string;
+  ai_assessment?: Assessment;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  first_received_at?: string;
+  regulatory_deadline?: string;
+  deadline_reason?: string;
+  deadline_rule_version?: string;
+  assigned_to?: string;
+  participant_id?: string;
+  clinops_participants?: { participant_code: string };
+  clinops_trials?: { name: string };
+}
+export interface Assessment {
+  symptoms: string[];
+  summary: string;
+  uncertainties: string[];
+  severity: string;
+  urgency: string;
+  category: string;
+  seriousness_criteria: string[];
+  expectedness: string;
+  emotional_distress: boolean;
+  medicine_mentions: string[];
+}
+export interface Attachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+}
+export interface Message {
+  id: string;
+  body: string;
+  transcript?: string;
+  direction: "inbound" | "outbound";
+  channel?: string;
+  created_at: string;
+  clinops_attachments: Attachment[];
+}
+export interface Audit {
+  id: number;
+  action: string;
+  created_at: string;
+  details: Record<string, unknown>;
+}
+export interface Detail {
+  case: Case;
+  messages: Message[];
+  audit: Audit[];
+}
+export interface Credentials {
+  login_name: string;
+  temporary_password: string;
+  hospital_code: string;
+}
+export interface Integration {
+  id: string;
+  provider: string;
+  label: string;
+  secret_env: string;
+  enabled: boolean;
+  configured: boolean;
+  account_identifier: string;
+}
+export interface Job {
+  id: string;
+  case_id: string;
+  state: string;
+  attempts: number;
+  last_error?: string;
+  created_at: string;
+}
+export interface Unmatched {
+  state: string;
+  last_error?: string;
+  media: Record<string, unknown>[];
+  id: string;
+  sender: string;
+  body: string;
+  created_at: string;
+  integration_id: string;
+}
+export interface Notice {
+  id: string;
+  case_id: string;
+  title: string;
+  body: string;
+  created_at: string;
+}
+export interface Operations {
+  jobs: Job[];
+  deliveries: Job[];
+  unmatched: Unmatched[];
+  notifications: Notice[];
+}
+export interface Signal {
+  id: string;
+  symptom: string;
+  participant_ids: string[];
+  case_ids: string[];
+  state: string;
+  notes?: string;
+  created_at: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+export async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  hospitalId?: string,
+): Promise<T> {
+  if (!configured)
+    throw new ApiError(
+      "The hospital platform is not configured. Contact the platform administrator.",
+      503,
+    );
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  let remembered: { id?: string } = {};
+  try {
+    remembered = JSON.parse(localStorage.getItem(HOSPITAL_KEY) || "{}");
+  } catch {}
+  const headers = new Headers(options.headers);
+  headers.set("Content-Type", "application/json");
+  if (session) headers.set("Authorization", `Bearer ${session.access_token}`);
+  if (hospitalId || remembered.id)
+    headers.set("X-Hospital-Id", hospitalId || remembered.id!);
+  const response = await fetch(`${BASE}/api/v2${path}`, {
+    ...options,
+    headers,
+    cache: "no-store",
+  });
+  let result: Record<string, unknown>;
+  try {
+    result = await response.json();
+  } catch {
+    throw new ApiError(
+      "The server did not return a valid response. Please retry.",
+      response.status,
+    );
+  }
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/login"))
+      await supabase.auth.signOut();
+    throw new ApiError(
+      typeof result.detail === "string"
+        ? result.detail
+        : "This operation could not be completed.",
+      response.status,
+    );
+  }
+  return result as T;
+}
+export function post<T>(path: string, body: unknown = {}) {
+  return request<T>(path, { method: "POST", body: JSON.stringify(body) });
+}
+export function errorMessage(e: unknown) {
+  return e instanceof Error
+    ? e.message
+    : "Something went wrong. Please try again.";
+}
+export function date(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+export function stateLabel(value: string) {
+  return (
+    (
+      {
+        NEW: "Received",
+        IN_REVIEW: "Under review",
+        FOLLOW_UP: "Follow-up",
+        APPROVED: "Reviewed",
+        REJECTED: "Not reportable",
+        SUBMITTED: "Submitted",
+        CLOSED: "Closed",
+      } as Record<string, string>
+    )[value] || value.replaceAll("_", " ")
+  );
+}

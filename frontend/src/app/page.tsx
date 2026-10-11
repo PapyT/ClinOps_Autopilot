@@ -1,174 +1,145 @@
-// frontend/src/app/page.tsx
-'use client'
-import { useEffect, useState, useCallback } from 'react'
-import { PageLayout }    from '@/components/PageLayout'
-import { StatsBar }      from '@/components/StatsBar'
-import { SeverityBadge } from '@/components/SeverityBadge'
-import { AdverseEvent } from '@/lib/types'
+"use client";
+import Link from "next/link";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
-  channelIcon, channelLabel,
-  timeAgo, severityBorder
-} from '@/lib/utils'
-import { supabase } from '@/lib/supabase'
-import { api }       from '@/lib/api'
-import Link from 'next/link'
-import {
-  AlertTriangle, Wifi, RefreshCw
-} from 'lucide-react'
+  ArrowRight,
+  Building2,
+  ShieldCheck,
+  HeartPulse,
+  MessageCircle,
+  LockKeyhole,
+  Mic,
+  Video,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { Brand } from "@/components/ui";
 
-export default function InboxPage() {
-  const [events, setEvents] = useState<AdverseEvent[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filter, setFilter]   = useState<string>('ALL')
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.tmf()
-      setEvents(data || [])
-    } catch (e) {
-      console.error(e)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
+export default function Landing() {
+  const { hospital, loading } = useAuth();
+  const router = useRouter();
   useEffect(() => {
-    load()
-
-    // Real-time updates via Supabase
-    const channel = supabase
-      .channel('ae-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'adverse_events' },
-        () => load()
-      )
-      .subscribe()
-
-    return () => { supabase.removeChannel(channel) }
-  }, [load])
-const severities = ['ALL','Life-threatening','Severe','Moderate','Mild']
-
-const filtered = filter === 'ALL'
-  ? events
-  : events.filter(e => e.severity === filter)
-
-return (
-  <PageLayout
-    title="Live Inbox"
-    subtitle="All incoming patient messages, all channels, all languages"
-  >
-    <StatsBar />
-
-   {/* Filter tabs */}
-   <div className="flex gap-2 mb-5 flex-wrap">
-     {severities.map(s => (
-       <button
-         key={s}
-         onClick={() => setFilter(s)}
-         className={`px-3 py-1.5 rounded-full text-sm font-medium
-                     transition-colors ${
-           filter === s
-             ? 'bg-[#071238] text-white'
-             : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-         }`}
-       >
-         {s}
-         <span className="ml-1.5 text-xs opacity-60">
-           {s === 'ALL'
-             ? events.length
-             : events.filter(e => e.severity === s).length}
-         </span>
-       </button>
-     ))}
-     <button
-       onClick={load}
-       className="ml-auto px-3 py-1.5 rounded-full text-sm
-                  bg-white border border-gray-200 text-gray-600
-                  hover:bg-gray-50 flex items-center gap-1.5"
-     >
-       <RefreshCw size={13} />
-       Refresh
-     </button>
-</div>
-
-{/* Events list */}
-{loading ? (
-  <div className="text-center py-20 text-gray-400">
-    Loading...
-  </div>
-) : filtered.length === 0 ? (
-  <div className="text-center py-20 text-gray-400">
-    <Wifi size={40} className="mx-auto mb-3 opacity-30" />
-    <p>No events yet. Waiting for patient messages...</p>
-  </div>
-) : (
-  <div className="space-y-3">
-    {filtered.map(ae => (
-      <Link key={ae.id} href={`/approvals?id=${ae.id}`}>
-        <div className={`bg-white rounded-xl border border-gray-100
-                         border-l-4 ${severityBorder(ae.severity)}
-                         shadow-sm px-5 py-4 hover:shadow-md
-                         transition-shadow cursor-pointer`}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap min-w-0">
-              <span className="text-xl shrink-0">
-                {channelIcon(ae.channel)}
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-sm text-gray-900">
-                    {ae.patients?.patient_code ?? 'Unknown'}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    {ae.patients?.full_name}
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    via {channelLabel(ae.channel)}
-                  </span>
-                  {ae.language_detected !== 'English' && (
-                    <span className="text-[10px] bg-indigo-50
-                                    text-indigo-700 px-2 py-0.5
-                                    rounded-full">
-                      {ae.language_detected}
-                    </span>
-                  )}
-                           </div>
-                           <p className="text-sm text-gray-500 mt-0.5 truncate">
-                             "{ae.original_message}"
-                           </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        {ae.trad_medicine_flag && (
-                           <span title="Traditional medicine detected">
-                             <AlertTriangle
-                               size={16}
-                               className="text-orange-500"
-                             />
-                           </span>
-                        )}
-                        <SeverityBadge severity={ae.severity} />
-                        <span className="text-xs text-gray-400 whitespace-nowrap">
-                           {timeAgo(ae.created_at)}
-                        </span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full
-                          font-medium ${
-                             ae.status === 'PENDING_APPROVAL'
-                               ? 'bg-yellow-100 text-yellow-700'
-                               : ae.status === 'APPROVED'
-                               ? 'bg-green-100 text-green-700'
-                               : 'bg-gray-100 text-gray-500'
-                           }`}>
-                           {ae.status.replace('_', ' ')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-              ))}
+    if (!loading && hospital) router.replace("/login");
+  }, [hospital, loading, router]);
+  return (
+    <div className="entry landing">
+      <header className="entry-header">
+        <Brand />
+        <nav className="landing-nav" aria-label="Main navigation">
+          <a href="#how-it-works">How it works</a>
+          <Link href="/hospital" className="text-link">
+            Hospital access <ArrowRight size={16} />
+          </Link>
+        </nav>
+      </header>
+      <main>
+        <section className="entry-grid landing-hero">
+          <div className="entry-story">
+            <p className="eyebrow">CONNECTED CLINICAL TRIAL CARE</p>
+            <h1>
+              ClinOps
+              <br />
+              <em>Autopilot.</em>
+            </h1>
+            <h2 className="landing-tagline">
+              Your care team. One secure connection.
+            </h2>
+            <p className="entry-description">
+              Share how you feel during your trial, in your own words. Send a
+              message or a recording directly to your hospital, and keep every
+              update in one private place.
+            </p>
+            <div className="landing-actions">
+              <Link href="/hospital" className="btn btn-primary">
+                Enter hospital code <ArrowRight size={18} />
+              </Link>
+              <a href="#how-it-works" className="text-btn">
+                See how it works
+              </a>
             </div>
-          )}
-        </PageLayout>
-    )
+            <div className="trust-line">
+              <ShieldCheck size={18} />
+              <span>
+                Individual accounts. Hospital-specific access. Human care.
+              </span>
+            </div>
+          </div>
+          <div className="landing-visual">
+            <div className="entry-art" aria-hidden="true">
+              <div className="art-orbit" />
+              <div className="art-heart">
+                <HeartPulse size={58} />
+              </div>
+              <div className="art-card art-card-one">
+                <MessageCircle size={22} />
+                <span>
+                  Every report matters.
+                  <small>Text, voice, photos & video</small>
+                </span>
+              </div>
+              <div className="art-card art-card-two">
+                <span className="status-dot" />
+                <span>Connected to your care team</span>
+              </div>
+            </div>
+            <div className="landing-media">
+              <span>
+                <MessageCircle size={17} /> Text
+              </span>
+              <span>
+                <Mic size={17} /> Voice
+              </span>
+              <span>
+                <Video size={17} /> Video
+              </span>
+              <span>
+                <LockKeyhole size={17} /> Private files
+              </span>
+            </div>
+          </div>
+        </section>
+        <section id="how-it-works" className="landing-how">
+          <p className="eyebrow">A SIMPLE WAY TO STAY CONNECTED</p>
+          <h2>From your hospital to your care team.</h2>
+          <ol className="landing-steps">
+            <li>
+              <span className="landing-step-number">01</span>
+              <Building2 size={24} />
+              <h3>Enter your hospital code</h3>
+              <p>
+                Use the code provided by your hospital or research organisation
+                to load its information.
+              </p>
+            </li>
+            <li>
+              <span className="landing-step-number">02</span>
+              <LockKeyhole size={24} />
+              <h3>Sign in to your account</h3>
+              <p>
+                Your care team provides your login details. Replace your
+                temporary password on your first visit.
+              </p>
+            </li>
+            <li>
+              <span className="landing-step-number">03</span>
+              <MessageCircle size={24} />
+              <h3>Share an update</h3>
+              <p>
+                Write, record or attach a report. Your hospital’s care team can
+                review it and reply in your portal.
+              </p>
+            </li>
+          </ol>
+          <p className="landing-return">
+            We remember your hospital on this device, so you can sign in
+            directly next time.
+          </p>
+        </section>
+      </main>
+      <footer className="entry-footer">
+        ClinOps Autopilot • Nexatria Technologies
+        <span>Built around people. Designed for care.</span>
+      </footer>
+    </div>
+  );
 }
