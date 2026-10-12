@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useEffectEvent } from "react";
 import {
   ShieldCheck,
   ArrowUpRight,
@@ -14,11 +14,25 @@ export function Brand({ light = false }: { light?: boolean }) {
   return (
     <div className={`brand ${light ? "brand-light" : ""}`}>
       <span className="brand-icon">
-        <ShieldCheck size={23} />
+        <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <path
+            d="M28 8A14 14 0 1 0 28 32"
+            stroke="currentColor"
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M13 21h7l4-7 4 13 3-6h6"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </span>
       <span>
-        clinops<span className="brand-dot">.</span>
-        <small>CONNECTED CARE</small>
+        ClinOps<span className="brand-dot">.</span>
+        <small>AUTOPILOT</small>
       </span>
     </div>
   );
@@ -72,6 +86,7 @@ export function Modal({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLElement>(null);
+  const close = useEffectEvent(onClose);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = dialog.current;
@@ -80,7 +95,7 @@ export function Modal({
     const first = element?.querySelector<HTMLElement>(selector);
     first?.focus();
     const fn = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close();
       if (e.key === "Tab") {
         const nodes = Array.from(
           element?.querySelectorAll<HTMLElement>(selector) || [],
@@ -102,7 +117,7 @@ export function Modal({
       document.removeEventListener("keydown", fn);
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="modal-backdrop">
       <section

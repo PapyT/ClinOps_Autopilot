@@ -36,6 +36,7 @@ export default function Trials() {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError("");
     try {
       await post("/trials", form);
       setShow(false);

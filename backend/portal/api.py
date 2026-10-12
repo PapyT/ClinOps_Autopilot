@@ -39,7 +39,7 @@ BUCKET = "clinops-private"
 
 @router.get("/health")
 def health():
-    return {"status": "running", "version": 2}
+    return {"status": "running", "version": 3}
 
 
 @router.get("/hospital/{code}")
@@ -214,7 +214,21 @@ def detail(case_id: UUID, user: Identity = Depends(ready)):
             .data
             or []
         )
-    return {"case": ca, "messages": messages, "audit": audit}
+    deliveries = (
+        []
+        if user.role == "participant"
+        else supabase.table("clinops_outbox")
+        .select(
+            "id,message_id,channel,body,purpose,state,delivery_status,provider_receipt,last_error,created_at"
+        )
+        .eq("hospital_id", user.hospital_id)
+        .eq("case_id", str(case_id))
+        .order("created_at")
+        .execute()
+        .data
+        or []
+    )
+    return {"case": ca, "messages": messages, "audit": audit, "deliveries": deliveries}
 
 
 @router.post("/reports", status_code=201)
@@ -480,7 +494,8 @@ def account(body: Account, user: Identity = Depends(staff)):
                 "details": {"membership_id": member["id"], "role": body.role},
             }
         ).execute()
-    except Exception:
+    except Exception as error:
+        logger.error("Account creation failed: %s", type(error).__name__)
         supabase.auth.admin.delete_user(str(created.id))
         raise HTTPException(
             503, "Account creation failed and was rolled back. Please retry."
@@ -575,7 +590,9 @@ def integrations(user: Identity = Depends(admin)):
         or []
     )
     for r in rows:
-        r["configured"] = bool(os.getenv(r["secret_env"]))
+        from portal.channels import settings
+
+        r.update(settings(r))
     return {"data": rows}
 
 
@@ -587,7 +604,20 @@ def add_integration(body: IntegrationInput, user: Identity = Depends(admin)):
         raise HTTPException(
             422, f"Use a hospital-specific secret reference beginning {allowed_prefix}"
         )
-    if body.enabled and not os.getenv(body.secret_env):
+    combinations = {
+        "meta": {"whatsapp"},
+        "telegram": {"telegram"},
+        "africastalking": {"sms", "ussd"},
+        "smtp": {"email"},
+        "gateway": {"email", "whatsapp", "telegram", "sms", "voice"},
+    }
+    if body.provider not in combinations[body.adapter]:
+        raise HTTPException(
+            422, "Choose an adapter compatible with the selected channel"
+        )
+    from portal.channels import settings
+
+    if body.enabled and not settings(body.model_dump())["configured"]:
         raise HTTPException(
             422, "Provision the integration secret on the server before enabling it"
         )
@@ -604,7 +634,9 @@ def toggle_integration(integration_id: UUID, user: Identity = Depends(admin)):
     r = one("clinops_integrations", id=integration_id, hospital_id=user.hospital_id)
     if not r:
         raise HTTPException(404, "Integration not found")
-    if not r["enabled"] and not os.getenv(r["secret_env"]):
+    from portal.channels import settings
+
+    if not r["enabled"] and not settings(r)["configured"]:
         raise HTTPException(422, "Provision the integration secret first")
     supabase.table("clinops_integrations").update({"enabled": not r["enabled"]}).eq(
         "id", str(integration_id)
@@ -766,15 +798,36 @@ def deadlines(user: Identity = Depends(staff)):
     }
 
 
+class RetryQueueInput(BaseModel):
+    confirmed_not_accepted: bool = False
+
+
 @router.post("/queues/{queue}/{record_id}/retry")
-def retry_delivery(queue: str, record_id: UUID, user: Identity = Depends(staff)):
+def retry_delivery(
+    queue: str,
+    record_id: UUID,
+    body: RetryQueueInput | None = None,
+    user: Identity = Depends(staff),
+):
     tables = {"deliveries": "clinops_outbox", "ingress": "clinops_unmatched"}
     if queue not in tables:
         raise HTTPException(404, "Queue not found")
+    if queue == "deliveries":
+        current = one("clinops_outbox", id=record_id, hospital_id=user.hospital_id)
+        if (
+            current
+            and current.get("delivery_status") == "unknown"
+            and not (body and body.confirmed_not_accepted)
+        ):
+            raise HTTPException(
+                422,
+                "Check the provider first. Confirm it did not accept this message before retrying.",
+            )
     rows = (
         supabase.table(tables[queue])
         .update(
             {
+                **({"delivery_status": "queued"} if queue == "deliveries" else {}),
                 "state": "pending",
                 "attempts": 0,
                 "available_at": datetime.now(timezone.utc).isoformat(),
@@ -855,3 +908,174 @@ def export_case(case_id: UUID, user: Identity = Depends(staff)):
         "hospital_name": user.hospital["name"],
         **data,
     }
+
+
+@router.get("/reporting-channels")
+def reporting_channels(user: Identity = Depends(ready)):
+    rows = (
+        supabase.table("clinops_integrations")
+        .select(
+            "id,provider,label,public_address,adapter,secret_env,account_identifier"
+        )
+        .eq("hospital_id", user.hospital_id)
+        .eq("enabled", True)
+        .execute()
+        .data
+        or []
+    )
+    from portal.channels import settings
+
+    return {
+        "data": [
+            {k: r[k] for k in ("id", "provider", "label", "public_address")}
+            for r in rows
+            if r["public_address"] and settings(r)["configured"]
+        ]
+    }
+
+
+class ReplyInput(BaseModel):
+    expected_version: int = Field(ge=1)
+    body: str = Field(min_length=1, max_length=10000)
+
+
+@router.post("/cases/{case_id}/reply")
+def send_reply(case_id: UUID, body: ReplyInput, user: Identity = Depends(staff)):
+    case_access(case_id, user)
+    try:
+        result = (
+            supabase.rpc(
+                "clinops_save_reply",
+                {
+                    "h": user.hospital_id,
+                    "c": str(case_id),
+                    "actor": user.member_id,
+                    "expected_version": body.expected_version,
+                    "reply": body.body.strip(),
+                },
+            )
+            .execute()
+            .data
+        )
+    except Exception as e:
+        if "CASE_CONFLICT" in str(e):
+            raise HTTPException(409, "Case changed. Refresh before sending your reply.")
+        raise
+    return {"message_id": result, "saved": True}
+
+
+class AlertSubscription(BaseModel):
+    integration_id: UUID
+    destination: str = Field(min_length=1, max_length=200)
+    consent: bool
+    enabled: bool = True
+
+
+@router.get("/alert-subscriptions")
+def subscriptions(user: Identity = Depends(staff)):
+    channels = (
+        supabase.table("clinops_integrations")
+        .select("id,label,provider,enabled")
+        .eq("hospital_id", user.hospital_id)
+        .in_("provider", ["email", "whatsapp", "telegram"])
+        .execute()
+        .data
+        or []
+    )
+    rows = (
+        supabase.table("clinops_alert_subscriptions")
+        .select("*")
+        .eq("hospital_id", user.hospital_id)
+        .eq("membership_id", user.member_id)
+        .execute()
+        .data
+        or []
+    )
+    return {"data": rows, "channels": channels}
+
+
+@router.post("/alert-subscriptions")
+def subscribe(body: AlertSubscription, user: Identity = Depends(staff)):
+    cfg = one(
+        "clinops_integrations", id=body.integration_id, hospital_id=user.hospital_id
+    )
+    if not cfg or cfg["provider"] not in ("email", "whatsapp", "telegram"):
+        raise HTTPException(422, "Choose a hospital alert channel")
+    if not body.consent:
+        raise HTTPException(422, "Consent is required for external notifications")
+    import re
+
+    destination = body.destination.strip()
+    patterns = {
+        "email": r"[^\s@]+@[^\s@]+\.[^\s@]+",
+        "whatsapp": r"\+[1-9][0-9]{6,14}",
+        "telegram": r"[0-9]{1,20}",
+    }
+    if not re.fullmatch(patterns[cfg["provider"]], destination):
+        raise HTTPException(
+            422,
+            "Use a valid email, +country-code phone number, or private Telegram chat ID",
+        )
+    data = {
+        "hospital_id": user.hospital_id,
+        "membership_id": user.member_id,
+        "integration_id": str(body.integration_id),
+        "destination": destination,
+        "enabled": body.enabled,
+        "consented_at": datetime.now(timezone.utc).isoformat(),
+    }
+    supabase.table("clinops_alert_subscriptions").upsert(
+        data, on_conflict="membership_id,integration_id"
+    ).execute()
+    return {"saved": True}
+
+
+class GuidanceInput(BaseModel):
+    trial_id: UUID
+    title: str = Field(min_length=2, max_length=150)
+    body: str = Field(min_length=10, max_length=5000)
+    version: str = Field(min_length=1, max_length=100)
+    clinical_approval_confirmed: bool
+
+
+@router.get("/guidance")
+def guidance(trial_id: UUID | None = None, user: Identity = Depends(staff)):
+    query = (
+        supabase.table("clinops_guidance")
+        .select("*")
+        .eq("hospital_id", user.hospital_id)
+        .eq("active", True)
+    )
+    if trial_id:
+        query = query.eq("trial_id", str(trial_id))
+    return {"data": query.order("approved_at", desc=True).execute().data or []}
+
+
+@router.post("/guidance")
+def add_guidance(body: GuidanceInput, user: Identity = Depends(admin)):
+    if not body.clinical_approval_confirmed:
+        raise HTTPException(
+            422, "Confirm that the study clinical lead approved this wording"
+        )
+    if not one("clinops_trials", id=body.trial_id, hospital_id=user.hospital_id):
+        raise HTTPException(404, "Trial not found")
+    data = body.model_dump(mode="json", exclude={"clinical_approval_confirmed"})
+    return {
+        "data": supabase.table("clinops_guidance")
+        .insert(
+            {**data, "hospital_id": user.hospital_id, "approved_by": user.member_id}
+        )
+        .execute()
+        .data[0]
+    }
+
+
+@router.post("/guidance/{guidance_id}/retire")
+def retire_guidance(guidance_id: UUID, user: Identity = Depends(admin)):
+    row = one("clinops_guidance", id=guidance_id, hospital_id=user.hospital_id)
+    if not row:
+        raise HTTPException(404, "Guidance not found")
+    supabase.table("clinops_guidance").update({"active": False}).eq(
+        "id", str(guidance_id)
+    ).eq("hospital_id", user.hospital_id).execute()
+    return {"saved": True}

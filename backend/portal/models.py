@@ -169,10 +169,14 @@ class HospitalInput(StrictModel):
 
 
 class IntegrationInput(StrictModel):
-    provider: Literal["email", "whatsapp", "sms", "telegram", "voice"]
+    provider: Literal["email", "whatsapp", "sms", "telegram", "voice", "ussd"]
     label: str = Field(min_length=2, max_length=100)
     secret_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]{2,80}$")
     account_identifier: str = Field(default="", max_length=100)
+    adapter: Literal["gateway", "meta", "telegram", "africastalking", "smtp"] = (
+        "gateway"
+    )
+    public_address: str = Field(default="", max_length=200)
     enabled: bool = False
 
 
@@ -200,4 +204,5 @@ class Assessment(StrictModel):
     uncertainties: list[str] = Field(default_factory=list, max_length=30)
     emotional_distress: bool = False
     medicine_mentions: list[str] = Field(default_factory=list, max_length=30)
+    response_draft: str = Field(default="", max_length=2000)
     # Deliberately no self-reported accuracy percentage, autonomous advice, or deadline.

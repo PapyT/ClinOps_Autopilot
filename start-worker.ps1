@@ -19,16 +19,23 @@ try {
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
     }
     if ([string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) { throw 'The server key is required.' }
+    # Forward locally configured hospital credentials without exposing their values in command arguments.
+    $channelArgs = @()
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^CLINOPS_[A-F0-9]{32}_' } | ForEach-Object {
+        $channelArgs += @('--env', $_.Name)
+    }
+    $channelArgs += @('--env', 'CLINOPS_MEDIA_HOSTS=lookaside.fbsbx.com,api.telegram.org')
+    if ($env:CLINOPS_GATEWAY_HOSTS) { $channelArgs += @('--env', 'CLINOPS_GATEWAY_HOSTS') }
     if ($SetupHospital) {
         $hospital = Read-Host 'Hospital name'
         $city = Read-Host 'City'
         $adminName = Read-Host 'Administrator name'
         $login = Read-Host 'Administrator login name'
         if (-not $hospital -or -not $adminName -or -not $login) { throw 'Hospital, administrator and login names are required.' }
-        docker compose -f compose.worker.yaml run --rm --build worker python -m portal.bootstrap --hospital "$hospital" --city "$city" --admin-name "$adminName" --login "$login"
+        docker compose -f compose.worker.yaml run --rm --build @channelArgs worker python -m portal.bootstrap --hospital "$hospital" --city "$city" --admin-name "$adminName" --login "$login"
     } else {
         Write-Host 'Worker running. Keep this window open during testing. Press Ctrl+C to stop.'
-        docker compose -f compose.worker.yaml run --rm --build worker
+        docker compose -f compose.worker.yaml run --rm --build @channelArgs worker
     }
     $code = $LASTEXITCODE
 } finally {

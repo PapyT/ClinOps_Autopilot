@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 async function main() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
- create schema auth; create schema storage;
+ create schema auth; create schema storage; create schema extensions; create extension pgcrypto with schema extensions;
  create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;
@@ -18,7 +18,18 @@ async function main() {
       "utf8",
     ),
   );
-  console.log("PASS: complete standalone migration applies");
+  for (const file of fs
+    .readdirSync(path.join(__dirname, "../supabase/migrations"))
+    .filter((f) => f.endsWith(".sql"))
+    .sort()) {
+    await db.exec(
+      fs.readFileSync(
+        path.join(__dirname, "../supabase/migrations", file),
+        "utf8",
+      ),
+    );
+  }
+  console.log("PASS: complete standalone migration and channel upgrade apply");
   const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const h1 = id(1),
     h2 = id(2),
@@ -101,7 +112,7 @@ async function main() {
   assert.equal(
     (
       await db.query(
-        `select count(*)::int n from clinops_messages where case_id=$1`,
+        `select count(*)::int n from clinops_messages where case_id=$1 and direction='inbound'`,
         [a.case_id],
       )
     ).rows[0].n,
@@ -147,7 +158,7 @@ async function main() {
   assert.equal(
     (
       await db.query(
-        `select body from clinops_messages where direction='outbound' and case_id=$1`,
+        `select body from clinops_messages where direction='outbound' and response_kind='human' and case_id=$1`,
         [a.case_id],
       )
     ).rows[0].body,
@@ -324,6 +335,144 @@ async function main() {
   );
   console.log(
     "PASS: audit immutability, internal-field privacy, durable media linking and tenant analytics",
+  );
+  // Real SQL integration tests for durable acknowledgements, routing, and opted-in alerts.
+  const sms = id(701),
+    tg = id(702);
+  await db.query(
+    `insert into clinops_integrations(id,hospital_id,provider,label,secret_env,enabled,adapter) values($1,$2,'sms','SMS','TEST_SMS',true,'africastalking'),($3,$2,'telegram','Telegram','TEST_TG',true,'telegram')`,
+    [sms, h1, tg],
+  );
+  await db.query(
+    `insert into clinops_alert_subscriptions(hospital_id,membership_id,integration_id,destination) values($1,$2,$3,'12345')`,
+    [h1, ma, tg],
+  );
+  async function capture(source, body = "P-A feeling unwell", urgent = false) {
+    return (
+      await db.query(
+        `select clinops_capture($1,$2,'+2348012345678',$3,'[]','P-A',$4) result`,
+        [sms, source, body, urgent],
+      )
+    ).rows[0].result;
+  }
+  const received = await capture("sms-1");
+  assert.equal((await capture("sms-1")).receipt_id, received.receipt_id);
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_outbox where dedupe_key=$1`,
+        ["receipt:" + received.receipt_id],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await assert.rejects(
+    () => capture("sms-1", "different"),
+    /Conflicting provider/,
+  );
+  const external = (
+    await db.query(
+      `select clinops_submit($1,$2,null,null,'P-A feeling unwell','sms','external-one','external-one','{}') result`,
+      [h1, p1],
+    )
+  ).rows[0].result;
+  const lease = id(703);
+  await db.query(
+    `update clinops_unmatched set state='running',lease_token=$1 where id=$2`,
+    [lease, received.receipt_id],
+  );
+  await db.query(`select clinops_finish_ingress($1,$2,$3,$4)`, [
+    received.receipt_id,
+    lease,
+    external.case_id,
+    external.message_id,
+  ]);
+  assert.equal(
+    (
+      await db.query(`select reply_address from clinops_messages where id=$1`, [
+        external.message_id,
+      ])
+    ).rows[0].reply_address,
+    "+2348012345678",
+  );
+  await db.query(
+    `select clinops_save_reply($1,$2,$3,1,'Please tell us when this began.')`,
+    [h1, external.case_id, ma],
+  );
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_outbox where case_id=$1 and purpose='reply' and channel='sms'`,
+        [external.case_id],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await assert.rejects(
+    () =>
+      db.query(`select clinops_save_reply($1,$2,$3,1,'stale')`, [
+        h1,
+        external.case_id,
+        ma,
+      ]),
+    /CASE_CONFLICT/,
+  );
+  await db.query(
+    `select clinops_alert($1,$2,'Routine unverified','Open case','routine-external')`,
+    [h1, external.case_id],
+  );
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_outbox where purpose='staff_alert' and case_id=$1`,
+        [external.case_id],
+      )
+    ).rows[0].n,
+    0,
+  );
+  await db.query(`select clinops_transition($1,$2,$3,2,'IN_REVIEW','{}','')`, [
+    h1,
+    external.case_id,
+    ma,
+  ]);
+  await db.query(
+    `select clinops_transition($1,$2,$3,3,'APPROVED','{"notes":"clinician reviewed","severity":"Mild","category":"AE"}','')`,
+    [h1, external.case_id, ma],
+  );
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_outbox where purpose='staff_alert' and case_id=$1`,
+        [external.case_id],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await capture("sms-urgent", "P-A cannot breathe", true);
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_outbox where purpose='staff_alert' and case_id is null`,
+      )
+    ).rows[0].n,
+    1,
+  );
+  await db.exec("set role authenticated");
+  await assert.rejects(
+    () =>
+      db.query(
+        `select clinops_capture($1,'forged','someone','body','[]',null,false)`,
+        [sms],
+      ),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () => db.query(`select * from clinops_alert_subscriptions`),
+    /permission denied/,
+  );
+  await db.exec("reset role");
+  console.log(
+    "PASS: atomic receipts, provider deduplication, original-channel replies, verified/urgent alert rules, and private subscriptions",
   );
   await db.close();
   console.log("Database workflow tests passed.");

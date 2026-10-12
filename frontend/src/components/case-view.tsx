@@ -49,11 +49,20 @@ export function CaseView({ id }: { id: string }) {
     deadline_rule_version: "",
     submission_reference: "",
   });
+  const [guidance, setGuidance] = useState<
+    { id: string; title: string; body: string; version: string }[]
+  >([]);
   const [criteria, setCriteria] = useState<string[]>([]);
   const load = useCallback(async () => {
     try {
       const r = await request<Detail>(`/cases/${id}`);
       setDetail(r);
+      if (r.case.trial_id) {
+        const g = await request<{
+          data: { id: string; title: string; body: string; version: string }[];
+        }>(`/guidance?trial_id=${r.case.trial_id}`);
+        setGuidance(g.data);
+      }
       setForm((f) => ({
         ...f,
         severity: r.case.severity || "Unassessed",
@@ -110,6 +119,23 @@ export function CaseView({ id }: { id: string }) {
         submission_reference: form.submission_reference || undefined,
       });
       setForm((f) => ({ ...f, reply: "", notes: "" }));
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function replyOnly() {
+    if (!detail || !form.reply.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await post(`/cases/${id}/reply`, {
+        expected_version: detail.case.version,
+        body: form.reply,
+      });
+      setForm((f) => ({ ...f, reply: "" }));
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -209,7 +235,9 @@ export function CaseView({ id }: { id: string }) {
                       <div className="message-meta">
                         <strong>
                           {m.direction === "outbound"
-                            ? "Care team"
+                            ? m.response_kind === "receipt"
+                              ? "Automatic receipt"
+                              : "Care team"
                             : participant
                               ? "You"
                               : "Participant"}
@@ -458,9 +486,53 @@ export function CaseView({ id }: { id: string }) {
                         rows={4}
                         value={form.reply}
                         onChange={(e) => field("reply", e.target.value)}
-                        placeholder="Only the exact message you write here will be sent to the participant’s portal."
+                        placeholder="Review your wording before sending. It is saved in the portal and queued for the participant’s connected channel."
                       />
                     </label>
+                    <div className="draft-actions">
+                      {assessment?.response_draft && (
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() =>
+                            field("reply", assessment.response_draft!)
+                          }
+                        >
+                          Use AI draft · review before sending
+                        </button>
+                      )}
+                      {guidance.length > 0 && (
+                        <select
+                          aria-label="Use approved trial guidance"
+                          value=""
+                          onChange={(e) => {
+                            const g = guidance.find(
+                              (g) => g.id === e.target.value,
+                            );
+                            if (g) field("reply", g.body);
+                          }}
+                        >
+                          <option value="">Use approved trial guidance…</option>
+                          {guidance.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title} · {g.version}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={busy || !form.reply.trim()}
+                        onClick={() => void replyOnly()}
+                      >
+                        Approve & send reply
+                      </button>
+                    </div>
+                    <p className="field-hint">
+                      Check symptoms and trial guidance before giving advice.
+                      USSD and voice reports require a phone follow-up.
+                    </p>
                     <div className="decision-actions">
                       {(transitions[ca!.state] || []).map((s) => (
                         <button
@@ -481,6 +553,37 @@ export function CaseView({ id }: { id: string }) {
                 </aside>
               )}
             </div>
+            {!participant && !!detail.deliveries?.length && (
+              <section className="panel delivery-log">
+                <h2>Response delivery history</h2>
+                <p className="field-hint">
+                  Accepted means the provider accepted the message; it does not
+                  confirm that the participant read it.
+                </p>
+                {detail.deliveries.map((d) => (
+                  <article key={d.id}>
+                    <strong>
+                      {d.purpose === "receipt"
+                        ? "Automatic receipt"
+                        : d.purpose === "staff_alert"
+                          ? "Staff alert"
+                          : "Reviewed reply"}{" "}
+                      · {d.channel}
+                    </strong>
+                    <p>{d.body}</p>
+                    <Badge
+                      value={
+                        d.state === "failed" ? "Failed" : d.delivery_status
+                      }
+                    />
+                    <small>
+                      {" "}
+                      {date(d.created_at)} {d.last_error}
+                    </small>
+                  </article>
+                ))}
+              </section>
+            )}
             {!participant && (
               <section className="panel audit-panel">
                 <h2>Case activity</h2>

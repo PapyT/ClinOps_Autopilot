@@ -16,3 +16,5 @@ frontend/.next/
 !.env.example
 .pytest_cache/
 *.tsbuildinfo
+
+supabase/.temp/

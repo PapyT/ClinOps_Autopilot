@@ -197,9 +197,7 @@ def test_failed_inbound_receipt_requires_provider_retry(client, monkeypatch):
             "secret",
         ),
     )
-    fake_db.supabase.table.return_value.insert.return_value.execute.side_effect = (
-        RuntimeError("offline")
-    )
+    fake_db.supabase.rpc.return_value.execute.side_effect = RuntimeError("offline")
     r = client.post(
         "/api/v2/inbound/" + str(uuid4()),
         headers={"Authorization": "Bearer secret"},
@@ -243,3 +241,150 @@ def test_contact_matching_normalises_phone_and_email():
     assert account.phone == "+2348012345678" and account.email == "person@example.com"
     with pytest.raises(ValidationError):
         Account(full_name="Test", login_name="test", phone="08012345678")
+
+
+def test_ussd_only_submits_after_confirmation():
+    from portal.channels import ussd_screen
+
+    for value in ("", "P001", "P001*1", "P001*1*5", "P001*1*5*1"):
+        screen, report = ussd_screen(value)
+        assert screen.startswith("CON ")
+        assert report is None
+    screen, report = ussd_screen("P001*1*5*1*1")
+    assert report["urgent"] is True
+    assert report["code"] == "P001"
+    assert "Breathing" in report["body"]
+    assert ussd_screen("P001*1*5*1*2")[1] is None
+    assert ussd_screen("P001*99")[0].startswith("END ")
+    assert ussd_screen("P001*2*1")[1]["body"] == "Callback requested"
+
+
+def test_ussd_failure_never_claims_received(client, monkeypatch):
+    cfg = {
+        "id": str(uuid4()),
+        "hospital_id": H,
+        "provider": "ussd",
+        "adapter": "africastalking",
+        "public_address": "*123#",
+    }
+    monkeypatch.setattr(integrations, "configuration", lambda _: (cfg, "secret"))
+    fake_db.supabase.rpc.return_value.execute.side_effect = RuntimeError("offline")
+    response = client.post(
+        "/api/v2/inbound/" + cfg["id"] + "/ussd?token=secret",
+        data={
+            "serviceCode": "*123#",
+            "sessionId": "one",
+            "phoneNumber": "+2348012345678",
+            "text": "P001*1*1*3*1",
+        },
+    )
+    assert response.status_code == 503
+    assert "Report received" not in response.text
+
+
+def test_sms_rejects_wrong_callback_and_receiving_number(client, monkeypatch):
+    cfg = {
+        "id": str(uuid4()),
+        "hospital_id": H,
+        "provider": "sms",
+        "adapter": "africastalking",
+        "public_address": "12345",
+    }
+    monkeypatch.setattr(integrations, "configuration", lambda _: (cfg, "secret"))
+    url = "/api/v2/inbound/" + cfg["id"] + "/sms"
+    assert client.post(url, data={}).status_code == 403
+    assert client.post(url + "?token=secret", data={"to": "99999"}).status_code == 403
+    fake_db.supabase.rpc.assert_not_called()
+
+
+def test_sms_saves_code_and_urgent_routing_with_receipt(client, monkeypatch):
+    cfg = {
+        "id": str(uuid4()),
+        "hospital_id": H,
+        "provider": "sms",
+        "adapter": "africastalking",
+        "public_address": "12345",
+    }
+    monkeypatch.setattr(integrations, "configuration", lambda _: (cfg, "secret"))
+    fake_db.supabase.rpc.return_value.execute.return_value.data = {
+        "received": True,
+        "receipt_id": "one",
+    }
+    r = client.post(
+        "/api/v2/inbound/" + cfg["id"] + "/sms?token=secret",
+        data={
+            "id": "provider-1",
+            "from": "+2348012345678",
+            "to": "12345",
+            "text": "P001 I cannot breathe",
+        },
+    )
+    assert r.status_code == 200
+    args = fake_db.supabase.rpc.call_args.args
+    assert args[0] == "clinops_capture"
+    assert args[1]["code"] == "P001" and args[1]["is_urgent"] is True
+
+
+def test_private_telegram_only(client, monkeypatch):
+    cfg = {
+        "id": str(uuid4()),
+        "hospital_id": H,
+        "provider": "telegram",
+        "adapter": "telegram",
+    }
+    monkeypatch.setattr(integrations, "configuration", lambda _: (cfg, "secret"))
+    url = "/api/v2/inbound/" + cfg["id"] + "/telegram"
+    assert client.post(url, json={}).status_code == 403
+    r = client.post(
+        url,
+        headers={"x-telegram-bot-api-secret-token": "secret"},
+        json={
+            "update_id": 1,
+            "message": {"chat": {"id": 1, "type": "group"}, "text": "hello"},
+        },
+    )
+    assert r.json()["ignored"] is True
+    fake_db.supabase.rpc.assert_not_called()
+
+
+def test_trial_creation_uses_hospital_from_session(client):
+    admin_user = Identity(
+        str(uuid4()),
+        {"id": MID, "role": "admin", "must_change_password": False},
+        {"id": H},
+        None,
+    )
+    app.dependency_overrides[security.admin] = lambda: admin_user
+    fake_db.supabase.table.return_value.insert.return_value.execute.return_value.data = [
+        {"id": CID, "name": "Study A"}
+    ]
+    r = client.post(
+        "/api/v2/trials",
+        json={"name": "Study A", "drug_name": "", "protocol_reference": ""},
+    )
+    assert r.status_code == 201
+    assert (
+        fake_db.supabase.table.return_value.insert.call_args.args[0]["hospital_id"] == H
+    )
+
+
+def test_participant_creation_requires_active_tenant_trial(client, monkeypatch):
+    staff_user = Identity(
+        str(uuid4()),
+        {"id": MID, "role": "staff", "must_change_password": False},
+        {"id": H},
+        None,
+    )
+    app.dependency_overrides[security.staff] = lambda: staff_user
+    monkeypatch.setattr(api, "one", lambda *a, **k: None)
+    r = client.post(
+        "/api/v2/accounts",
+        json={
+            "full_name": "Test Person",
+            "login_name": "test.001",
+            "role": "participant",
+            "trial_id": str(uuid4()),
+        },
+    )
+    assert r.status_code == 422
+    fake_db.supabase.auth.admin.create_user.assert_not_called()

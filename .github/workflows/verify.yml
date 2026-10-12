@@ -21,3 +21,4 @@ jobs:
       - run: python -m pytest tests/test_portal.py -q
       - run: npm ci && npm run lint && npm run build
         working-directory: frontend
+      - run: npm run test:frontend

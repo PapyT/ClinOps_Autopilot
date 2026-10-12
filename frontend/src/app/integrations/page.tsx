@@ -8,6 +8,7 @@ import {
   Plus,
   Plug,
   Copy,
+  Radio,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { BASE, Integration, errorMessage, post, request } from "@/lib/portal";
@@ -19,6 +20,7 @@ const icons = {
   sms: MessageCircle,
   telegram: Send,
   voice: Phone,
+  ussd: Radio,
 };
 export default function Integrations() {
   const { member, hospital } = useAuth();
@@ -32,6 +34,8 @@ export default function Integrations() {
     secret_env: "",
     account_identifier: "",
     enabled: false,
+    adapter: "gateway",
+    public_address: "",
   });
   const load = useCallback(async () => {
     if (member?.role !== "admin" || member.must_change_password) return;
@@ -74,7 +78,7 @@ export default function Integrations() {
   return (
     <Shell
       title="Connected reporting channels"
-      description="Direct reporting comes first. Bring your existing channels into the same hospital inbox."
+      description="Let participants reach you through the channels available to them."
     >
       <div className="integration-intro">
         <Plug size={24} />
@@ -120,8 +124,8 @@ export default function Integrations() {
                   </span>
                   <Badge
                     value={
-                      i.enabled
-                        ? "Enabled"
+                      i.enabled && i.configured
+                        ? "Configured · verify delivery"
                         : i.configured
                           ? "Ready"
                           : "Needs configuration"
@@ -136,13 +140,18 @@ export default function Integrations() {
                 <div className="endpoint">
                   <code>
                     {BASE}/api/v2/inbound/{i.id}
+                    {i.adapter === "africastalking" || i.adapter === "telegram"
+                      ? `/${i.provider}`
+                      : ""}
                   </code>
                   <button
                     className="icon-btn"
                     aria-label="Copy receiving endpoint"
                     onClick={() =>
                       void navigator.clipboard
-                        .writeText(`${BASE}/api/v2/inbound/${i.id}`)
+                        .writeText(
+                          `${BASE}/api/v2/inbound/${i.id}${i.adapter === "africastalking" || i.adapter === "telegram" ? `/${i.provider}` : ""}`,
+                        )
                         .catch(() => setError("Copy the endpoint manually."))
                     }
                   >
@@ -152,6 +161,14 @@ export default function Integrations() {
                 <p className="small-muted">
                   Server secret reference: <code>{i.secret_env}</code>
                 </p>
+                {i.public_address && (
+                  <p>
+                    Participant contact: <strong>{i.public_address}</strong>
+                  </p>
+                )}
+                {!!i.missing?.length && (
+                  <p className="field-hint">Needs: {i.missing.join(", ")}</p>
+                )}
                 <button
                   className="btn btn-outline btn-full"
                   onClick={() => void toggle(i.id)}
@@ -174,6 +191,14 @@ export default function Integrations() {
                   setForm({
                     ...form,
                     provider: e.target.value,
+                    adapter:
+                      e.target.value === "ussd" || e.target.value === "sms"
+                        ? "africastalking"
+                        : e.target.value === "telegram"
+                          ? "telegram"
+                          : e.target.value === "whatsapp"
+                            ? "meta"
+                            : "gateway",
                     secret_env: `CLINOPS_${hospital?.id.replaceAll("-", "").toUpperCase()}_${e.target.value.toUpperCase()}`,
                   })
                 }
@@ -184,6 +209,40 @@ export default function Integrations() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label>
+              Connection adapter
+              <select
+                value={form.adapter}
+                onChange={(e) => setForm({ ...form, adapter: e.target.value })}
+              >
+                {(form.provider === "ussd"
+                  ? ["africastalking"]
+                  : form.provider === "sms"
+                    ? ["africastalking", "gateway"]
+                    : form.provider === "telegram"
+                      ? ["telegram", "gateway"]
+                      : form.provider === "whatsapp"
+                        ? ["meta", "gateway"]
+                        : form.provider === "email"
+                          ? ["gateway", "smtp"]
+                          : ["gateway"]
+                ).map((a) => (
+                  <option key={a} value={a}>
+                    {a === "smtp" ? "Email gateway + SMTP replies" : a}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Participant-facing number, email or code
+              <input
+                value={form.public_address}
+                onChange={(e) =>
+                  setForm({ ...form, public_address: e.target.value })
+                }
+                placeholder="e.g. +234…, research@hospital.org or *123#"
+              />
             </label>
             <label>
               Connection name
@@ -217,9 +276,11 @@ export default function Integrations() {
             <div className="remember-note">
               <p>
                 Provision the secret in the backend environment, then enable
-                this connection. WhatsApp uses native signed webhooks. Other
-                channels use the authenticated gateway envelope documented in
-                the repository.
+                this connection. Native adapters support Meta WhatsApp,
+                Telegram, and Africa’s Talking SMS/USSD. Email and voice receive
+                through the authenticated gateway. Africa’s Talking callbacks
+                require the configured token; copy the base endpoint and
+                configure the token privately with your provider.
               </p>
             </div>
             <ErrorBox message={error} />
