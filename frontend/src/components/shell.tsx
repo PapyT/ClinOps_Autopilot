@@ -18,6 +18,7 @@ import {
   X,
   ShieldCheck,
 } from "lucide-react";
+import { isParticipantRoute } from "@/lib/routes";
 import { useAuth } from "@/lib/auth";
 import { Brand, Loading } from "./ui";
 const links = [
@@ -53,12 +54,12 @@ export function Shell({
   useEffect(() => {
     if (!loading && (!session || !member)) router.replace("/login");
     else if (member?.must_change_password) router.replace("/change-password");
-    else if (member?.role === "participant" && !path.startsWith("/participant"))
+    else if (member?.role === "participant" && !isParticipantRoute(path))
       router.replace("/participant");
     else if (
       member &&
       member.role !== "participant" &&
-      path.startsWith("/participant")
+      isParticipantRoute(path)
     )
       router.replace("/dashboard");
   }, [loading, session, member, path, router]);

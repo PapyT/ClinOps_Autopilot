@@ -18,3 +18,7 @@ The hospital entry code selects the organisation. It is not authentication. Only
 `npm ci && npm run test:db` applies the full migration to an embedded Postgres engine and exercises tenancy, RLS, atomic receipts, retries, case transitions, human review and lease handling. `python -m pytest tests/test_portal.py -q` tests API failure behaviour and authorization. `cd frontend && npm ci && npm run build` verifies the production frontend. GitHub Actions runs these checks without production secrets.
 
 See [deployment](docs/deployment.md), [integrations](docs/integrations.md) and [design and remaining validation](docs/design.md).
+
+## Multichannel reporting upgrade
+
+See [channel setup and acceptance](docs/multichannel-setup.md). Apply the additional migrations in `supabase/migrations/` after the numbered `db/` migrations. `npm run test:frontend` verifies modal focus and route boundaries.

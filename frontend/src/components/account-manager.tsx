@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Copy, KeyRound, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -68,7 +69,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
         email: form.email || null,
         telegram_id: form.telegram_id || null,
         phone: form.phone || null,
-        trial_id: team ? null : form.trial_id,
+        trial_id: team ? null : form.trial_id || null,
       });
       setCredentials(c);
       setShow(false);
@@ -240,6 +241,16 @@ export function AccountManager({ team = false }: { team?: boolean }) {
           onClose={() => setShow(false)}
         >
           <form onSubmit={create}>
+            {!team && !trials.some((t) => t.active) && (
+              <div className="remember-note">
+                <p>
+                  Create an active trial before enrolling a participant.{" "}
+                  <Link className="text-link" href="/trials">
+                    Go to trials →
+                  </Link>
+                </p>
+              </div>
+            )}
             <div className="form-grid">
               <label>
                 Full name
@@ -257,6 +268,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                   required
                   minLength={3}
                   pattern="[a-zA-Z0-9._\-]+"
+                  maxLength={40}
                   value={form.login_name}
                   placeholder={team ? "e.g. care.jane" : "e.g. participant.001"}
                   onChange={(e) =>
@@ -343,7 +355,10 @@ export function AccountManager({ team = false }: { team?: boolean }) {
               </span>
             </div>
             <ErrorBox message={error} />
-            <button className="btn btn-primary btn-full" disabled={busy}>
+            <button
+              className="btn btn-primary btn-full"
+              disabled={busy || (!team && !trials.some((t) => t.active))}
+            >
               {busy ? "Creating account…" : "Create account & credentials"}
             </button>
           </form>

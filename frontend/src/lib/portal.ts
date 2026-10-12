@@ -73,6 +73,7 @@ export interface Case {
   deadline_rule_version?: string;
   assigned_to?: string;
   participant_id?: string;
+  trial_id?: string;
   clinops_participants?: { participant_code: string };
   clinops_trials?: { name: string };
 }
@@ -87,6 +88,7 @@ export interface Assessment {
   expectedness: string;
   emotional_distress: boolean;
   medicine_mentions: string[];
+  response_draft?: string;
 }
 export interface Attachment {
   id: string;
@@ -100,6 +102,7 @@ export interface Message {
   transcript?: string;
   direction: "inbound" | "outbound";
   channel?: string;
+  response_kind?: string;
   created_at: string;
   clinops_attachments: Attachment[];
 }
@@ -113,6 +116,19 @@ export interface Detail {
   case: Case;
   messages: Message[];
   audit: Audit[];
+  deliveries: Delivery[];
+}
+export interface Delivery {
+  id: string;
+  message_id?: string;
+  channel: string;
+  body: string;
+  purpose: string;
+  state: string;
+  delivery_status: string;
+  provider_receipt?: string;
+  last_error?: string;
+  created_at: string;
 }
 export interface Credentials {
   login_name: string;
@@ -127,6 +143,9 @@ export interface Integration {
   enabled: boolean;
   configured: boolean;
   account_identifier: string;
+  adapter: string;
+  public_address: string;
+  missing?: string[];
 }
 export interface Job {
   id: string;
@@ -219,7 +238,14 @@ export async function request<T>(
     throw new ApiError(
       typeof result.detail === "string"
         ? result.detail
-        : "This operation could not be completed.",
+        : Array.isArray(result.detail)
+          ? result.detail
+              .map(
+                (item: { loc?: string[]; msg?: string }) =>
+                  `${item.loc?.slice(1).join(" ") || "Field"}: ${item.msg || "Invalid value"}`,
+              )
+              .join(". ")
+          : "This operation could not be completed.",
       response.status,
     );
   }

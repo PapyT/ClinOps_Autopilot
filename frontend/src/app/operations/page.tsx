@@ -1,4 +1,5 @@
 "use client";
+import { ChannelPreferences } from "@/components/channel-preferences";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ArrowUpRight, Link2, Bell } from "lucide-react";
@@ -218,8 +219,8 @@ export default function OperationsPage() {
       <section className="panel job-panel">
         <h2>External delivery queue</h2>
         <p className="subtitle">
-          A delivery is complete only after the gateway returns a provider
-          receipt.
+          A provider receipt confirms acceptance, not that someone has read the
+          message.
         </p>
         {!data?.deliveries.length ? (
           <Empty
@@ -251,7 +252,18 @@ export default function OperationsPage() {
                         <button
                           className="text-btn"
                           onClick={() =>
-                            void post(`/queues/deliveries/${j.id}/retry`)
+                            void (
+                              j.last_error?.includes("uncertain") &&
+                              !window.confirm(
+                                "Check this message in the provider dashboard first. Has the provider confirmed it was NOT accepted? Only continue if it was not sent.",
+                              )
+                                ? Promise.resolve()
+                                : post(`/queues/deliveries/${j.id}/retry`, {
+                                    confirmed_not_accepted:
+                                      j.last_error?.includes("uncertain") ||
+                                      false,
+                                  })
+                            )
                               .then(load)
                               .catch((e) => setError(errorMessage(e)))
                           }
@@ -299,6 +311,7 @@ export default function OperationsPage() {
           </form>
         </Modal>
       )}
+      <ChannelPreferences />
     </Shell>
   );
 }

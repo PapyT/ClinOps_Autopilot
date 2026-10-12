@@ -1,4 +1,5 @@
 "use client";
+import { GuidanceLibrary } from "@/components/guidance-library";
 import { useState } from "react";
 import { Building2, Copy, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -169,6 +170,7 @@ function SettingsForm({ initial }: { initial: Hospital }) {
           </button>
         </Modal>
       )}
+      <GuidanceLibrary />
     </Shell>
   );
 }

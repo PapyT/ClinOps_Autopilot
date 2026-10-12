@@ -1,4 +1,5 @@
 "use client";
+import { ParticipantChannels } from "@/components/participant-channels";
 import Link from "next/link";
 import {
   HeartHandshake,
@@ -32,6 +33,7 @@ export default function Participant() {
           <ReportComposer />
         </section>
         <aside className="participant-aside">
+          <ParticipantChannels />
           <section className="emergency-panel">
             <span className="eyebrow">NEED HELP RIGHT NOW?</span>
             <h3>Don’t wait for a reply.</h3>

@@ -10,7 +10,9 @@ from portal.api import router
 from portal.integrations import router as inbound_router
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="ClinOps Hospital Platform", version="2.0.0")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+app = FastAPI(title="ClinOps Hospital Platform", version="3.0.0")
 origins = [
     x.strip()
     for x in os.getenv("CLINOPS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
@@ -39,7 +41,10 @@ async def private_responses(request: Request, call_next):
 @app.exception_handler(Exception)
 async def unavailable(request: Request, error: Exception):
     logging.getLogger("clinops").error(
-        "API operation failed: %s %s", request.method, request.url.path, exc_info=error
+        "API operation failed: %s %s (%s)",
+        request.method,
+        request.url.path,
+        type(error).__name__,
     )
     return JSONResponse(
         status_code=503,
@@ -55,4 +60,9 @@ app.include_router(inbound_router)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        access_log=False,
+    )

@@ -30,7 +30,7 @@ No treatment instructions, medication changes, causal conclusions, regulatory de
 Return only JSON with: symptoms (list), severity (Unassessed|Mild|Moderate|Severe|Life-threatening),
 urgency (Unassessed|Routine|Same-day|Urgent|Emergency), category (Unassessed|AE|SAE|Protocol-Deviation|Inquiry|Non-reportable),
 seriousness_criteria (list: death|life_threatening|hospitalisation|disability|congenital_anomaly|medically_important),
-expectedness (Unknown|Expected|Unexpected), summary (string), uncertainties (list), emotional_distress (boolean), medicine_mentions (list)."""
+expectedness (Unknown|Expected|Unexpected), summary (string), uncertainties (list), emotional_distress (boolean), medicine_mentions (list), response_draft (string: a short empathetic acknowledgement and clarifying questions for staff approval; do not promise safety or classify symptoms as harmless; no treatment advice)."""
 
 
 def ai_text(text, trial):
@@ -38,6 +38,7 @@ def ai_text(text, trial):
     if not key:
         return Assessment(
             summary="AI is unavailable. Review the original report and attachments.",
+            response_draft="Thank you for sharing this update. Your study team will review your report. Please tell us when the symptoms started and whether they are getting worse. For urgent medical help, do not wait for a reply.",
             uncertainties=["Manual assessment required"],
         )
     with httpx.Client(timeout=90) as client:
@@ -212,7 +213,7 @@ def process(job):
         try:
             parts.append(media_text(f))
         except Exception:
-            log.exception("Attachment analysis failed for %s", f["id"])
+            log.error("Attachment analysis failed for %s", f["id"])
             warnings.append("Attachment " + f["filename"] + " requires manual review")
     if not "".join(parts).strip() or warnings:
         assessment = Assessment(
@@ -224,6 +225,11 @@ def process(job):
     # Persist the analysis even if a staff member has already reviewed the case.
     # Only suggestions on untouched cases are updated, never overwrite a human decision.
     outcome = assessment.model_dump()
+    if ca.get("urgency") in ("Urgent", "Emergency") and outcome["urgency"] not in (
+        "Urgent",
+        "Emergency",
+    ):
+        outcome["urgency"] = ca["urgency"]
     supabase.rpc(
         "clinops_complete_assessment",
         {
@@ -287,6 +293,16 @@ def ingest(item):
         .data
         or []
     )
+    code = item.get("participant_code")
+    if code:
+        coded = one(
+            "clinops_participants",
+            hospital_id=item["hospital_id"],
+            participant_code=code,
+        )
+        if coded:
+            # Code plus registered contact; unknown/shared contacts require staff matching.
+            people = [coded] if coded.get(field) == sender else []
     p = (
         one(
             "clinops_participants",
@@ -348,6 +364,57 @@ def ingest(item):
                 "id", f["id"]
             ).execute()
             attachment_ids.append(f["id"])
+        elif cfg["provider"] == "telegram" and media.get("telegram_file_id"):
+            token = os.getenv(cfg["secret_env"] + "_BOT_TOKEN")
+            if not token:
+                raise RuntimeError("Telegram bot token missing")
+            with httpx.Client(timeout=30) as client:
+                result = client.get(
+                    "https://api.telegram.org/bot" + token + "/getFile",
+                    params={"file_id": media["telegram_file_id"]},
+                )
+                result.raise_for_status()
+                remote = result.json()["result"]["file_path"]
+            if ".." in remote or remote.startswith("/"):
+                raise ValueError("Invalid Telegram file path")
+            data, detected = secure_download(
+                "https://api.telegram.org/file/bot" + token + "/" + remote
+            )
+            from portal.models import MIME_TYPES
+
+            mime = media.get("mime_type") or detected
+            if mime not in MIME_TYPES:
+                raise ValueError("Attachment needs manual review")
+            key = hashlib.sha256(
+                (cfg["id"] + media["telegram_file_id"]).encode()
+            ).hexdigest()
+            path = f"{item['hospital_id']}/integration/{cfg['id']}/{key}"
+            existing = one(
+                "clinops_attachments",
+                storage_path=path,
+                hospital_id=item["hospital_id"],
+            )
+            if existing:
+                attachment_ids.append(existing["id"])
+                continue
+            supabase.storage.from_(BUCKET).upload(
+                path, data, {"content-type": mime, "upsert": "true"}
+            )
+            aid = str(uuid4())
+            supabase.table("clinops_attachments").insert(
+                {
+                    "id": aid,
+                    "hospital_id": item["hospital_id"],
+                    "integration_id": cfg["id"],
+                    "uploaded_by": None,
+                    "storage_path": path,
+                    "filename": media.get("filename", "Telegram attachment"),
+                    "content_type": mime,
+                    "size_bytes": len(data),
+                    "verified": True,
+                }
+            ).execute()
+            attachment_ids.append(aid)
         elif cfg["provider"] == "whatsapp" and media.get("provider_media_id"):
             token = os.getenv(cfg["secret_env"] + "_ACCESS_TOKEN")
             if not token:
@@ -410,7 +477,7 @@ def ingest(item):
             {"body": item["body"], "media": item["media"]}, sort_keys=True
         ).encode()
     ).hexdigest()
-    (
+    receipt = (
         supabase.rpc(
             "clinops_submit",
             {
@@ -428,10 +495,15 @@ def ingest(item):
         .execute()
         .data
     )
-    supabase.table("clinops_unmatched").update(
-        {"resolved": True, "participant_id": p["id"]}
-    ).eq("id", item["id"]).eq("lease_token", item["lease_token"]).execute()
-    finish("clinops_unmatched", item, "done")
+    supabase.rpc(
+        "clinops_finish_ingress",
+        {
+            "record_id": item["id"],
+            "token": item["lease_token"],
+            "c": receipt["case_id"],
+            "msg": receipt["message_id"],
+        },
+    ).execute()
 
 
 def finish(queue, job, state, error=None):
@@ -458,37 +530,43 @@ def deliver(item):
     )
     if not cfg:
         raise RuntimeError("Delivery integration is disabled")
-    secret = os.getenv(cfg["secret_env"])
-    if not secret:
-        raise RuntimeError("Delivery integration is not configured")
-    # A hospital-specific trusted gateway sends messages and returns a provider
-    # receipt. Never claim success on a swallowed SMTP/provider exception.
-    url = os.getenv(cfg["secret_env"] + "_DELIVERY_URL", "")
-    allowed = os.getenv("CLINOPS_GATEWAY_HOSTS", "").split(",")
-    parsed = httpx.URL(url)
-    if parsed.scheme != "https" or parsed.host not in allowed:
-        raise RuntimeError("Delivery gateway is not allowlisted")
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
-        r = client.post(
-            url,
-            headers={
-                "Authorization": "Bearer " + secret,
-                "Idempotency-Key": item["dedupe_key"],
-            },
-            json={
-                "channel": item["channel"],
-                "destination": item["destination"],
-                "body": item["body"],
-                "idempotency_key": item["dedupe_key"],
-            },
+    from portal.channels import send, settings
+
+    if item.get("provider_receipt"):
+        return
+    native = cfg.get("adapter", "gateway") != "gateway"
+    if native and item.get("delivery_status") == "unknown":
+        raise RuntimeError("Provider acceptance uncertain; reconcile before retry")
+    if not settings(cfg)["configured"]:
+        raise RuntimeError("Delivery configuration is incomplete")
+    # Provider acceptance is recorded separately from confirmed delivery.
+    if item.get("purpose") == "receipt":
+        item["last_contact_at"] = item["created_at"]
+    elif item.get("case_id"):
+        last = (
+            supabase.table("clinops_messages")
+            .select("created_at")
+            .eq("case_id", item["case_id"])
+            .eq("hospital_id", item["hospital_id"])
+            .eq("direction", "inbound")
+            .eq("integration_id", cfg["id"])
+            .eq("reply_address", item["destination"])
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
         )
-        r.raise_for_status()
-        receipt = r.json().get("provider_receipt")
-        if not isinstance(receipt, str) or not receipt.strip() or len(receipt) > 1000:
-            raise RuntimeError("Delivery gateway did not confirm acceptance")
-        supabase.table("clinops_outbox").update({"provider_receipt": receipt}).eq(
+        if last:
+            item["last_contact_at"] = last[0]["created_at"]
+    if native:
+        # On an ambiguous timeout/crash, pause rather than silently duplicate a clinical reply.
+        supabase.table("clinops_outbox").update({"delivery_status": "unknown"}).eq(
             "id", item["id"]
         ).eq("lease_token", item["lease_token"]).execute()
+    receipt = send(cfg, item)
+    supabase.table("clinops_outbox").update(
+        {"provider_receipt": receipt, "delivery_status": "accepted"}
+    ).eq("id", item["id"]).eq("lease_token", item["lease_token"]).execute()
 
 
 @contextmanager
@@ -520,10 +598,10 @@ def keep_lease(queue, item):
         thread.join(timeout=2)
 
 
-def tick(shutdown=None):
+def tick(shutdown=None, queues=("clinops_unmatched", "clinops_jobs", "clinops_outbox")):
     # Failed leases at the attempt limit are surfaced instead of remaining stuck.
     now = datetime.now(timezone.utc).isoformat()
-    for queue in ("clinops_unmatched", "clinops_jobs", "clinops_outbox"):
+    for queue in queues:
         if shutdown is not None and shutdown.is_set():
             break
         supabase.table(queue).update(
@@ -545,13 +623,24 @@ def tick(shutdown=None):
                     deliver(item)
                     finish(queue, item, "done")
         except Exception:
-            log.exception("Worker job %s failed", item["id"])
+            log.error("Worker job %s failed", item["id"])
             # Do not save provider response text or patient content in operational logs.
+            uncertain = (
+                queue == "clinops_outbox"
+                and one(
+                    "clinops_outbox", id=item["id"], hospital_id=item["hospital_id"]
+                ).get("delivery_status")
+                == "unknown"
+            )
             finish(
                 queue,
                 item,
-                "failed" if item["attempts"] >= 5 else "pending",
-                "Processing failed; inspect server logs and retry",
+                "failed" if uncertain or item["attempts"] >= 5 else "pending",
+                (
+                    "Delivery acceptance uncertain; check provider before retry"
+                    if uncertain
+                    else "Processing failed; inspect configuration and retry"
+                ),
             )
             if queue == "clinops_jobs" and item["attempts"] >= 5:
                 supabase.table("clinops_cases").update(
@@ -559,24 +648,37 @@ def tick(shutdown=None):
                 ).eq("id", item["case_id"]).eq("hospital_id", item["hospital_id"]).eq(
                     "assessment_state", "QUEUED"
                 ).execute()
-    supabase.rpc("clinops_monitor", {}).execute()
+    if "clinops_jobs" in queues:
+        supabase.rpc("clinops_monitor", {}).execute()
 
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     shutdown = threading.Event()
 
     def stop(signum, frame):
         log.info("Worker stopping after its current job")
         shutdown.set()
 
+    def deliveries():
+        while not shutdown.is_set():
+            try:
+                tick(shutdown, queues=("clinops_outbox",))
+            except Exception:
+                log.error("Delivery cycle failed")
+            shutdown.wait(1)
+
+    delivery_thread = threading.Thread(target=deliveries)
+    delivery_thread.start()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     while not shutdown.is_set():
         try:
-            tick(shutdown)
+            tick(shutdown, queues=("clinops_unmatched", "clinops_jobs"))
         except Exception:
-            log.exception("Worker cycle failed")
+            log.error("Worker cycle failed")
         shutdown.wait(5)
 
 

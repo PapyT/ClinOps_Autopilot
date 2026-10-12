@@ -50,23 +50,28 @@ def verify(integration_id: UUID, request: Request):
     raise HTTPException(403, "Verification failed")
 
 
-def capture(cfg, envelope):
-    # Archive every received report, including repetitions and media metadata.
-    record = {
-        "hospital_id": cfg["hospital_id"],
-        "integration_id": cfg["id"],
-        "source_id": envelope.source_id,
-        "sender": envelope.sender,
-        "body": envelope.body,
-        "media": envelope.media,
-    }
+def capture(cfg, envelope, code=None, urgent=False):
+    from portal.channels import code_from_text, urgent_text
+
     try:
-        supabase.table("clinops_unmatched").insert(record).execute()
-    except Exception as e:
-        if getattr(e, "code", None) == "23505":
-            return {"received": True, "duplicate": True}
+        return (
+            supabase.rpc(
+                "clinops_capture",
+                {
+                    "i": cfg["id"],
+                    "source": envelope.source_id,
+                    "sender_address": envelope.sender,
+                    "text_body": envelope.body,
+                    "media_items": envelope.media,
+                    "code": code or code_from_text(envelope.body),
+                    "is_urgent": urgent or urgent_text(envelope.body),
+                },
+            )
+            .execute()
+            .data
+        )
+    except Exception:
         raise HTTPException(503, "Receipt could not be persisted. Retry this event.")
-    return {"received": True, "queued": True}
 
 
 def gateway_auth(integration_id, authorization):
@@ -176,3 +181,127 @@ async def inbound(integration_id: UUID, request: Request):
     for envelope in envelopes:
         results.append(await run_in_threadpool(capture, cfg, envelope))
     return {"received": True, "events": results}
+
+
+async def telecom_payload(integration_id, request, provider):
+    from starlette.concurrency import run_in_threadpool
+
+    cfg, secret = await run_in_threadpool(configuration, integration_id)
+    if cfg["provider"] != provider or cfg.get("adapter") != "africastalking":
+        raise HTTPException(404, "Provider endpoint unavailable")
+    # Africa's Talking callbacks can carry a provisioned token in the callback URL.
+    # Access logging is disabled so query credentials and patient bodies are not logged.
+    credential = request.headers.get("x-clinops-token") or request.query_params.get(
+        "token", ""
+    )
+    if not hmac.compare_digest(credential, secret):
+        raise HTTPException(403, "Invalid callback credential")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > 32768:
+            raise HTTPException(413, "Callback too large")
+    from urllib.parse import parse_qs
+
+    form = {
+        k: v[0]
+        for k, v in parse_qs(raw.decode("utf-8"), keep_blank_values=True).items()
+    }
+    return cfg, form
+
+
+@router.post("/{integration_id}/sms")
+async def sms_callback(integration_id: UUID, request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    cfg, form = await telecom_payload(integration_id, request, "sms")
+    if cfg.get("public_address") and form.get("to") != cfg["public_address"]:
+        raise HTTPException(403, "Wrong receiving number")
+    try:
+        event = Envelope(
+            source_id=form.get("id", ""),
+            sender=form.get("from", ""),
+            body=form.get("text", ""),
+        )
+        if not event.body.strip():
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Message ID, sender and text required")
+    return await run_in_threadpool(capture, cfg, event)
+
+
+@router.post("/{integration_id}/ussd")
+async def ussd_callback(integration_id: UUID, request: Request):
+    from starlette.concurrency import run_in_threadpool
+    from portal.channels import ussd_screen
+
+    cfg, form = await telecom_payload(integration_id, request, "ussd")
+    if cfg.get("public_address") and form.get("serviceCode") != cfg["public_address"]:
+        raise HTTPException(403, "Wrong USSD service")
+    screen, report = ussd_screen(form.get("text", ""))
+    if report:
+        try:
+            event = Envelope(
+                source_id=form.get("sessionId", ""),
+                sender=form.get("phoneNumber", ""),
+                body=report["body"],
+            )
+        except ValueError:
+            raise HTTPException(422, "Session and phone number required")
+        result = await run_in_threadpool(
+            capture, cfg, event, report["code"], report["urgent"]
+        )
+        screen = (
+            "END Report received. Ref: "
+            + result["receipt_id"][:8]
+            + ". Your study team will review it. For urgent medical help, do not wait for a callback."
+        )
+    return Response(screen, media_type="text/plain")
+
+
+@router.post("/{integration_id}/telegram")
+async def telegram_callback(integration_id: UUID, request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    cfg, secret = await run_in_threadpool(configuration, integration_id)
+    if cfg["provider"] != "telegram" or not hmac.compare_digest(
+        request.headers.get("x-telegram-bot-api-secret-token", ""), secret
+    ):
+        raise HTTPException(403, "Invalid Telegram callback")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > 256 * 1024:
+            raise HTTPException(413, "Callback too large")
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        raise HTTPException(422, "Invalid JSON")
+    msg = payload.get("message") or payload.get("edited_message")
+    if not msg:
+        return {"received": True, "ignored": True}
+    if msg.get("chat", {}).get("type") != "private":
+        return {"received": True, "ignored": True}
+    media = []
+    for kind in ("voice", "audio", "video", "document", "photo"):
+        part = msg.get(kind)
+        if part:
+            part = part[-1] if isinstance(part, list) else part
+            media.append(
+                {
+                    "type": kind,
+                    "telegram_file_id": part["file_id"],
+                    "filename": part.get("file_name", kind),
+                    "mime_type": part.get("mime_type"),
+                }
+            )
+    try:
+        event = Envelope(
+            source_id=str(payload["update_id"]),
+            sender=str(msg["chat"]["id"]),
+            body=msg.get("text") or msg.get("caption") or "",
+            media=media,
+        )
+    except (ValueError, KeyError):
+        raise HTTPException(422, "Invalid Telegram message")
+    return await run_in_threadpool(capture, cfg, event)

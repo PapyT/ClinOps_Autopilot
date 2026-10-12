@@ -3,14 +3,18 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   ArrowRight,
-  Building2,
-  ShieldCheck,
-  HeartPulse,
   MessageCircle,
-  LockKeyhole,
   Mic,
-  Video,
+  Phone,
+  Mail,
+  Send,
+  ShieldCheck,
+  Check,
+  Activity,
+  Radio,
+  HeartPulse,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { Brand } from "@/components/ui";
@@ -22,123 +26,206 @@ export default function Landing() {
     if (!loading && hospital) router.replace("/login");
   }, [hospital, loading, router]);
   return (
-    <div className="entry landing">
-      <header className="entry-header">
-        <Brand />
-        <nav className="landing-nav" aria-label="Main navigation">
-          <a href="#how-it-works">How it works</a>
-          <Link href="/hospital" className="text-link">
-            Hospital access <ArrowRight size={16} />
+    <div className="home-v3">
+      <header className="home-nav">
+        <Link href="/" aria-label="ClinOps Autopilot home">
+          <Brand />
+        </Link>
+        <nav aria-label="Main navigation">
+          <a href="#connection">The connection</a>
+          <a href="#channels">Ways to report</a>
+          <Link href="/hospital" className="home-access">
+            Hospital access <ArrowUpRight size={16} />
           </Link>
         </nav>
       </header>
       <main>
-        <section className="entry-grid landing-hero">
-          <div className="entry-story">
-            <p className="eyebrow">CONNECTED CLINICAL TRIAL CARE</p>
-            <h1>
-              ClinOps
-              <br />
-              <em>Autopilot.</em>
-            </h1>
-            <h2 className="landing-tagline">
-              Your care team. One secure connection.
-            </h2>
-            <p className="entry-description">
-              Share how you feel during your trial, in your own words. Send a
-              message or a recording directly to your hospital, and keep every
-              update in one private place.
+        <section className="home-hero">
+          <div className="home-copy">
+            <p className="home-kicker">
+              <span /> CLINICAL RESEARCH. HUMAN CONNECTION.
             </p>
-            <div className="landing-actions">
-              <Link href="/hospital" className="btn btn-primary">
+            <h1>
+              Care shouldn’t
+              <br />
+              end at the
+              <br />
+              <em>clinic door.</em>
+            </h1>
+            <p className="home-description">
+              Every participant deserves to be heard. Share how you feel. Reach
+              your study team. Stay connected, wherever life takes you.
+            </p>
+            <div className="home-actions">
+              <Link className="btn btn-primary" href="/hospital">
                 Enter hospital code <ArrowRight size={18} />
               </Link>
-              <a href="#how-it-works" className="text-btn">
-                See how it works
+              <a href="#connection" className="home-secondary">
+                Meet ClinOps <ArrowUpRight size={17} />
               </a>
             </div>
-            <div className="trust-line">
-              <ShieldCheck size={18} />
-              <span>
-                Individual accounts. Hospital-specific access. Human care.
-              </span>
-            </div>
+            <p className="home-assurance">
+              <ShieldCheck size={17} /> Private reporting. A human care team.
+            </p>
           </div>
-          <div className="landing-visual">
-            <div className="entry-art" aria-hidden="true">
-              <div className="art-orbit" />
-              <div className="art-heart">
-                <HeartPulse size={58} />
-              </div>
-              <div className="art-card art-card-one">
-                <MessageCircle size={22} />
-                <span>
-                  Every report matters.
-                  <small>Text, voice, photos & video</small>
-                </span>
-              </div>
-              <div className="art-card art-card-two">
-                <span className="status-dot" />
-                <span>Connected to your care team</span>
+          <div
+            className="care-scene"
+            aria-label="Illustration of a report reaching a care team"
+          >
+            <div className="scene-orbit scene-orbit-one" />
+            <div className="scene-orbit scene-orbit-two" />
+            <span className="scene-caption">A CLOSER CONNECTION</span>
+            <div className="scene-message">
+              <span className="scene-avatar">
+                <Mic size={21} />
+              </span>
+              <div>
+                <small>IN YOUR OWN WORDS</small>
+                <div className="voice-wave" aria-hidden="true">
+                  {[
+                    12, 25, 17, 36, 48, 24, 39, 18, 30, 46, 27, 14, 32, 21, 11,
+                  ].map((h, i) => (
+                    <i key={i} style={{ height: h }} />
+                  ))}
+                </div>
+                <span>A message. A voice note. An update.</span>
               </div>
             </div>
-            <div className="landing-media">
-              <span>
-                <MessageCircle size={17} /> Text
-              </span>
-              <span>
-                <Mic size={17} /> Voice
-              </span>
-              <span>
-                <Video size={17} /> Video
-              </span>
-              <span>
-                <LockKeyhole size={17} /> Private files
-              </span>
+            <div className="scene-heart">
+              <HeartPulse size={58} strokeWidth={1.4} />
             </div>
+            <div className="scene-receipt">
+              <span className="scene-check">
+                <Check size={18} />
+              </span>
+              <div>
+                <strong>Received. Recorded. Connected.</strong>
+                <p>Your update is ready for your care team.</p>
+              </div>
+            </div>
+            <div className="scene-team">
+              <span className="scene-team-icon">
+                <Activity size={23} />
+              </span>
+              <div>
+                <small>THE PEOPLE BEHIND YOUR CARE</small>
+                <strong>Your hospital. Your study team.</strong>
+              </div>
+              <span className="scene-dot" />
+            </div>
+            <span className="scene-label">Illustrated reporting journey</span>
           </div>
         </section>
-        <section id="how-it-works" className="landing-how">
-          <p className="eyebrow">A SIMPLE WAY TO STAY CONNECTED</p>
-          <h2>From your hospital to your care team.</h2>
-          <ol className="landing-steps">
+        <section className="channel-strip" id="channels">
+          <p>
+            MORE WAYS TO SAY
+            <br />
+            <strong>“Here’s how I’m feeling.”</strong>
+          </p>
+          <div>
+            {[
+              [MessageCircle, "Web & WhatsApp"],
+              [Send, "Telegram"],
+              [Mail, "Email"],
+              [Phone, "SMS & USSD"],
+              [Mic, "Voice & video"],
+            ].map(([Icon, label]) => {
+              const I = Icon as typeof Phone;
+              return (
+                <span key={String(label)}>
+                  <I size={20} />
+                  {String(label)}
+                </span>
+              );
+            })}
+          </div>
+          <small>Available channels are set up by your hospital.</small>
+        </section>
+        <section className="home-connection" id="connection">
+          <div>
+            <p className="home-kicker">ONE REPORT. A CLEAR NEXT STEP.</p>
+            <h2>
+              Less distance.
+              <br />
+              <em>More connection.</em>
+            </h2>
+            <p>
+              From the first update to the next conversation, ClinOps brings
+              participants and research teams together.
+            </p>
+          </div>
+          <ol className="journey-list">
             <li>
-              <span className="landing-step-number">01</span>
-              <Building2 size={24} />
-              <h3>Enter your hospital code</h3>
-              <p>
-                Use the code provided by your hospital or research organisation
-                to load its information.
-              </p>
+              <span>01</span>
+              <div>
+                <h3>Find your care team</h3>
+                <p>
+                  Enter the hospital code your team provided. We remember your
+                  hospital on this device.
+                </p>
+              </div>
             </li>
             <li>
-              <span className="landing-step-number">02</span>
-              <LockKeyhole size={24} />
-              <h3>Sign in to your account</h3>
-              <p>
-                Your care team provides your login details. Replace your
-                temporary password on your first visit.
-              </p>
+              <span>02</span>
+              <div>
+                <h3>Report in your own way</h3>
+                <p>
+                  Sign in to send text, voice, photos or video. Use your
+                  participant code on connected channels, including SMS and
+                  USSD.
+                </p>
+              </div>
             </li>
             <li>
-              <span className="landing-step-number">03</span>
-              <MessageCircle size={24} />
-              <h3>Share an update</h3>
-              <p>
-                Write, record or attach a report. Your hospital’s care team can
-                review it and reply in your portal.
-              </p>
+              <span>03</span>
+              <div>
+                <h3>Keep the conversation going</h3>
+                <p>
+                  Receive an acknowledgement and let your study team review,
+                  respond and arrange follow-up.
+                </p>
+              </div>
             </li>
           </ol>
-          <p className="landing-return">
-            We remember your hospital on this device, so you can sign in
-            directly next time.
+        </section>
+        <section className="home-inclusion">
+          <div className="inclusion-mark">
+            <Radio size={44} strokeWidth={1.3} />
+          </div>
+          <div>
+            <p className="home-kicker">BUILT FOR DIFFERENT REALITIES</p>
+            <h2>
+              A smartphone shouldn’t
+              <br />
+              be the price of being heard.
+            </h2>
+            <p>
+              SMS and USSD give connected hospitals a way to receive updates
+              from basic phones, without mobile data. Your hospital will provide
+              the number or code when its service is available.
+            </p>
+          </div>
+          <Link href="/hospital" className="home-secondary">
+            Connect to your hospital <ArrowUpRight size={18} />
+          </Link>
+        </section>
+        <section className="home-closing">
+          <span>YOUR NEXT UPDATE MATTERS.</span>
+          <h2>Let’s stay connected.</h2>
+          <Link href="/hospital" className="btn btn-primary">
+            Enter hospital code <ArrowRight size={18} />
+          </Link>
+          <p>
+            If you need urgent medical help, do not wait for an online reply.
           </p>
         </section>
       </main>
-      <footer className="entry-footer">
-        ClinOps Autopilot • Nexatria Technologies
-        <span>Built around people. Designed for care.</span>
+      <footer className="home-footer">
+        <Brand />
+        <p>ClinOps Autopilot · Connected clinical trial care</p>
+        <Link href="/hospital">
+          Hospital access <ArrowUpRight size={14} />
+        </Link>
       </footer>
     </div>
   );
