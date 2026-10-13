@@ -315,7 +315,7 @@ export function ReportComposer({
         <p>
           Up to 5 attachments • 50 MB each
           <br />
-          <span>Your message goes directly to your hospital.</span>
+          <span>Your message goes directly to your organisation.</span>
         </p>
         <button
           className="btn btn-primary"

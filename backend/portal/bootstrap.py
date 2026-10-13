@@ -1,4 +1,4 @@
-"""Provision one hospital and its first administrator. No public signup endpoint."""
+"""Provision one research organisation and its first administrator. No public signup endpoint."""
 
 import argparse
 import getpass
@@ -9,7 +9,21 @@ from database.client import supabase
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--hospital", required=True)
+    parser.add_argument(
+        "--organisation", "--hospital", dest="organisation", required=True
+    )
+    parser.add_argument(
+        "--organisation-type",
+        choices=[
+            "research_organisation",
+            "sponsor",
+            "cro",
+            "academic",
+            "site_network",
+            "other",
+        ],
+        default="research_organisation",
+    )
     parser.add_argument("--city", default="")
     parser.add_argument("--admin-name", required=True)
     parser.add_argument("--login", required=True)
@@ -22,7 +36,13 @@ def main():
     uid = None
     try:
         supabase.table("clinops_hospitals").insert(
-            {"id": hid, "name": args.hospital, "city": args.city, "entry_code": code}
+            {
+                "id": hid,
+                "name": args.organisation,
+                "city": args.city,
+                "entry_code": code,
+                "organisation_type": args.organisation_type,
+            }
         ).execute()
         uid = str(
             supabase.auth.admin.create_user(
@@ -52,7 +72,7 @@ def main():
             {
                 "hospital_id": hid,
                 "actor_id": member["id"],
-                "action": "HOSPITAL_PROVISIONED",
+                "action": "ORGANISATION_PROVISIONED",
             }
         ).execute()
     except Exception:
@@ -60,8 +80,8 @@ def main():
             supabase.auth.admin.delete_user(uid)
         # Keep provisioned records for diagnosis if audit has already been written.
         raise
-    print("Hospital ID:", hid)
-    print("Hospital code:", code)
+    print("Organisation ID:", hid)
+    print("Organisation code:", code)
     print("Administrator login:", args.login.lower())
     print(
         "Deliver credentials privately. The administrator must change the password on first sign-in."

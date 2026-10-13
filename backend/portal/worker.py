@@ -312,6 +312,8 @@ def ingest(item):
         if item.get("participant_id")
         else (people[0] if len(people) == 1 else None)
     )
+    if cfg.get("site_id") and p and p.get("site_id") != cfg["site_id"]:
+        p = None
     if not p or not one(
         "clinops_memberships",
         id=p["membership_id"],
@@ -341,7 +343,7 @@ def ingest(item):
                 integration_id=cfg["id"],
             )
             if not f:
-                raise ValueError("Gateway attachment not found in this hospital")
+                raise ValueError("Gateway attachment not found in this organisation")
             folder, name = f["storage_path"].rsplit("/", 1)
             obj = next(
                 (

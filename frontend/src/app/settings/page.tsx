@@ -3,20 +3,21 @@ import { GuidanceLibrary } from "@/components/guidance-library";
 import { useState } from "react";
 import { Building2, Copy, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { Hospital, errorMessage, post, request } from "@/lib/portal";
+import { Organisation, errorMessage, post, request } from "@/lib/portal";
 import { Shell } from "@/components/shell";
 import { ErrorBox, Modal, Loading } from "@/components/ui";
 export default function Settings() {
-  const { hospital } = useAuth();
-  return hospital ? (
-    <SettingsForm key={hospital.id} initial={hospital} />
+  const { organisation } = useAuth();
+  return organisation ? (
+    <SettingsForm key={organisation.id} initial={organisation} />
   ) : (
     <Loading />
   );
 }
-function SettingsForm({ initial }: { initial: Hospital }) {
-  const { hospital, refresh } = useAuth();
+function SettingsForm({ initial }: { initial: Organisation }) {
+  const { organisation, refresh } = useAuth();
   const [form, setForm] = useState({
+    organisation_type: initial.organisation_type || "research_organisation",
     name: initial.name,
     city: initial.city,
     support_phone: initial.support_phone,
@@ -31,12 +32,12 @@ function SettingsForm({ initial }: { initial: Hospital }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await request("/hospital", {
+      await request("/organisation", {
         method: "PATCH",
         body: JSON.stringify(form),
       });
       await refresh();
-      setNotice("Hospital details saved.");
+      setNotice("Organisation details saved.");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -46,10 +47,10 @@ function SettingsForm({ initial }: { initial: Hospital }) {
   async function rotateCode() {
     setBusy(true);
     try {
-      await post<Hospital>("/hospital/rotate-code");
+      await post<Organisation>("/organisation/rotate-code");
       await refresh();
       setRotate(false);
-      setNotice("Hospital code changed. Share the new code with users.");
+      setNotice("Organisation code changed. Share the new code with users.");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -58,17 +59,37 @@ function SettingsForm({ initial }: { initial: Hospital }) {
   }
   return (
     <Shell
-      title="Hospital settings"
+      title="Organisation settings"
       description="The identity and care information participants see when they arrive."
     >
       <div className="settings-grid">
         <section className="panel settings-panel">
           <h2>
-            <Building2 size={21} /> Hospital profile
+            <Building2 size={21} /> Organisation profile
           </h2>
           <form onSubmit={save}>
             <label>
-              Hospital / organisation name
+              Organisation type
+              <select
+                value={form.organisation_type}
+                onChange={(e) =>
+                  setForm({ ...form, organisation_type: e.target.value })
+                }
+              >
+                <option value="research_organisation">
+                  Research organisation
+                </option>
+                <option value="sponsor">Trial sponsor</option>
+                <option value="cro">
+                  Clinical Research Organisation (CRO)
+                </option>
+                <option value="academic">Academic / university research</option>
+                <option value="site_network">Research site network</option>
+                <option value="other">Other organisation</option>
+              </select>
+            </label>
+            <label>
+              Organisation / organisation name
               <input
                 required
                 value={form.name}
@@ -123,23 +144,23 @@ function SettingsForm({ initial }: { initial: Hospital }) {
               </div>
             )}
             <button className="btn btn-primary" disabled={busy}>
-              {busy ? "Saving…" : "Save hospital details"}
+              {busy ? "Saving…" : "Save organisation details"}
             </button>
           </form>
         </section>
         <section className="panel code-panel">
           <ShieldCheck size={26} />
-          <h2>Your hospital entry code</h2>
+          <h2>Your organisation entry code</h2>
           <p>
-            This selects your hospital. Every person still needs their own
+            This selects your organisation. Every person still needs their own
             account to access the workspace.
           </p>
-          <div className="hospital-code">{hospital?.entry_code}</div>
+          <div className="organisation-code">{organisation?.entry_code}</div>
           <button
             className="btn btn-outline btn-full"
             onClick={() =>
               void navigator.clipboard
-                .writeText(hospital?.entry_code || "")
+                .writeText(organisation?.entry_code || "")
                 .then(() => setNotice("Code copied."))
                 .catch(() => setError("Copy the code manually."))
             }
@@ -153,13 +174,13 @@ function SettingsForm({ initial }: { initial: Hospital }) {
       </div>
       {rotate && (
         <Modal
-          title="Change hospital entry code?"
+          title="Change organisation entry code?"
           onClose={() => setRotate(false)}
         >
           <p>
             People whose device remembers the previous code will need to enter
             the new code on their next visit. Existing accounts and reports stay
-            connected to this hospital.
+            connected to this organisation.
           </p>
           <button
             className="btn btn-primary btn-full"

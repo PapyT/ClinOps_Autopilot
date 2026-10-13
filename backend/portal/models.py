@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, AliasChoices
 
 Role = Literal["admin", "staff", "participant"]
 Severity = Literal["Unassessed", "Mild", "Moderate", "Severe", "Life-threatening"]
@@ -33,7 +33,9 @@ class StrictModel(BaseModel):
 
 
 class Login(StrictModel):
-    hospital_id: UUID
+    hospital_id: UUID = Field(
+        validation_alias=AliasChoices("organisation_id", "hospital_id")
+    )
     identifier: str = Field(min_length=1, max_length=200)
     password: str = Field(min_length=1, max_length=200)
 
@@ -128,7 +130,12 @@ class Account(StrictModel):
     email: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=30)
     telegram_id: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
-    trial_id: UUID | None = None
+    trial_id: UUID | None = Field(
+        default=None, validation_alias=AliasChoices("study_id", "trial_id")
+    )
+    site_id: UUID | None = None
+    access_scope: Literal["organisation", "site"] = "site"
+    site_ids: list[UUID] = Field(default_factory=list, max_length=100)
     language: str = Field(default="English", max_length=50)
 
     @field_validator("email")
@@ -154,13 +161,19 @@ class Account(StrictModel):
         return compact
 
 
-class TrialInput(StrictModel):
+class StudyInput(StrictModel):
     name: str = Field(min_length=2, max_length=200)
     drug_name: str = Field(default="", max_length=200)
     protocol_reference: str = Field(default="", max_length=500)
+    sponsor_name: str = Field(default="", max_length=200)
+    cro_name: str = Field(default="", max_length=200)
+    site_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
-class HospitalInput(StrictModel):
+class OrganisationInput(StrictModel):
+    organisation_type: Literal[
+        "research_organisation", "sponsor", "cro", "academic", "site_network", "other"
+    ] = "research_organisation"
     name: str = Field(min_length=2, max_length=200)
     city: str = Field(default="", max_length=100)
     support_phone: str = Field(default="", max_length=30)
@@ -169,6 +182,7 @@ class HospitalInput(StrictModel):
 
 
 class IntegrationInput(StrictModel):
+    site_id: UUID | None = None
     provider: Literal["email", "whatsapp", "sms", "telegram", "voice", "ussd"]
     label: str = Field(min_length=2, max_length=100)
     secret_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]{2,80}$")
@@ -206,3 +220,17 @@ class Assessment(StrictModel):
     medicine_mentions: list[str] = Field(default_factory=list, max_length=30)
     response_draft: str = Field(default="", max_length=2000)
     # Deliberately no self-reported accuracy percentage, autonomous advice, or deadline.
+
+
+class SiteInput(StrictModel):
+    name: str = Field(min_length=2, max_length=200)
+    site_code: str = Field(min_length=2, max_length=40, pattern=r"^[A-Za-z0-9._-]+$")
+    city: str = Field(default="", max_length=100)
+    support_phone: str = Field(default="", max_length=30)
+    support_email: str = Field(default="", max_length=200)
+    active: bool = True
+
+
+class MemberScopeInput(StrictModel):
+    access_scope: Literal["organisation", "site"]
+    site_ids: list[UUID] = Field(default_factory=list, max_length=100)

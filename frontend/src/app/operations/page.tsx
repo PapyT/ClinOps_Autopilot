@@ -73,7 +73,7 @@ export default function OperationsPage() {
       description="Review unmatched reports, processing failures, and delivery status."
     >
       <div className="toolbar">
-        <span>Hospital-specific operations</span>
+        <span>Organisation-specific operations</span>
         <button className="btn btn-outline" onClick={() => void load()}>
           <RefreshCw size={16} /> Refresh
         </button>
@@ -126,7 +126,7 @@ export default function OperationsPage() {
                   <strong>{r.sender}</strong>
                   <p>
                     {r.body ||
-                      "Media-only report; inspect the hospital provider account."}
+                      "Media-only report; inspect the organisation provider account."}
                   </p>
                   <small>
                     {date(r.created_at)} • {r.media.length} attachments •{" "}

@@ -417,7 +417,7 @@ code {
 .danger-text {
   color: #ad3d37;
 }
-/* Hospital entry */
+/* Organisation entry */
 .entry {
   min-height: 100vh;
   background:
@@ -593,7 +593,7 @@ code {
 .login-story .trust-line {
   color: #86a7b0;
 }
-.login-hospital {
+.login-organisation {
   margin-top: 40px;
   border-top: 1px solid #ffffff18;
   padding-top: 25px;
@@ -601,14 +601,14 @@ code {
   gap: 15px;
   align-items: center;
 }
-.login-hospital svg {
+.login-organisation svg {
   color: var(--mint);
 }
-.login-hospital strong {
+.login-organisation strong {
   display: block;
   font-size: 14px;
 }
-.login-hospital small {
+.login-organisation small {
   color: #8d9db6;
   margin-top: 3px;
 }
@@ -620,7 +620,7 @@ code {
   align-items: center;
   padding: 85px 35px;
 }
-.switch-hospital {
+.switch-organisation {
   position: absolute;
   top: 35px;
   left: 40px;
@@ -688,7 +688,7 @@ code {
   align-items: center;
   justify-content: space-between;
 }
-.hospital-mark {
+.organisation-mark {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -696,7 +696,7 @@ code {
   border-bottom: 1px solid #ffffff0c;
   padding: 20px 24px;
 }
-.hospital-avatar {
+.organisation-avatar {
   display: grid;
   place-items: center;
   width: 33px;
@@ -707,12 +707,12 @@ code {
   border-radius: 9px;
   font-weight: 650;
 }
-.hospital-mark strong {
+.organisation-mark strong {
   font-size: 11px;
   display: block;
   line-height: 1.6;
 }
-.hospital-mark small {
+.organisation-mark small {
   font-size: 9px;
   color: #7e8eac;
   margin-top: 2px;
@@ -1677,40 +1677,40 @@ tbody tr:hover {
   background: #95c5b6;
 }
 /* Management */
-.trial-grid,
+.study-grid,
 .integration-grid,
 .signal-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
 }
-.trial-card,
+.study-card,
 .integration-card,
 .signal-card {
   padding: 25px;
 }
-.trial-card > .badge {
+.study-card > .badge {
   float: right;
   margin-top: 12px;
 }
-.trial-card h2,
+.study-card h2,
 .integration-card h2 {
   font-size: 18px;
 }
-.trial-card > p {
+.study-card > p {
   font-size: 12px;
 }
-.trial-reference {
+.study-reference {
   border-top: 1px solid var(--line);
   margin-top: 24px;
   padding-top: 16px;
 }
-.trial-reference > span {
+.study-reference > span {
   font-size: 8px;
   color: #9cabbc;
   letter-spacing: 1px;
 }
-.trial-reference p {
+.study-reference p {
   font-size: 11px;
   margin-top: 5px;
   margin-bottom: 0;
@@ -1792,7 +1792,7 @@ tbody tr:hover {
   font-size: 12px;
   line-height: 1.9;
 }
-.hospital-code {
+.organisation-code {
   font-size: 25px;
   letter-spacing: 2px;
   font-weight: 600;
@@ -1988,7 +1988,7 @@ tbody tr:hover {
   .case-grid {
     grid-template-columns: 1fr 330px;
   }
-  .trial-grid,
+  .study-grid,
   .integration-grid,
   .signal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2205,7 +2205,7 @@ tbody tr:hover {
   .login-story .trust-line {
     display: none;
   }
-  .login-hospital {
+  .login-organisation {
     margin-top: 18px;
     padding-top: 15px;
   }
@@ -2213,7 +2213,7 @@ tbody tr:hover {
     padding: 75px 25px 35px;
     align-items: flex-start;
   }
-  .switch-hospital {
+  .switch-organisation {
     top: 23px;
     left: 25px;
   }
@@ -2242,7 +2242,7 @@ tbody tr:hover {
   .conversation {
     padding: 22px;
   }
-  .trial-grid,
+  .study-grid,
   .integration-grid,
   .signal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2352,7 +2352,7 @@ tbody tr:hover {
   .report-summary > svg {
     margin-left: auto;
   }
-  .trial-grid,
+  .study-grid,
   .integration-grid,
   .signal-grid {
     grid-template-columns: 1fr;
@@ -3327,4 +3327,19 @@ body {
   font-size: 24px;
   color: var(--mint);
   overflow-wrap: anywhere;
+}
+
+.site-choice {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 14px 0;
+}
+.site-choice legend {
+  padding-inline: 6px;
+  font-weight: 600;
+}
+.site-choice .check-label {
+  margin-block: 10px;
+  font-weight: 400;
 }

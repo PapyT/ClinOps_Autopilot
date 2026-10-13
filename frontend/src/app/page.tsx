@@ -20,11 +20,11 @@ import { useAuth } from "@/lib/auth";
 import { Brand } from "@/components/ui";
 
 export default function Landing() {
-  const { hospital, loading } = useAuth();
+  const { organisation, loading } = useAuth();
   const router = useRouter();
   useEffect(() => {
-    if (!loading && hospital) router.replace("/login");
-  }, [hospital, loading, router]);
+    if (!loading && organisation) router.replace("/login");
+  }, [organisation, loading, router]);
   return (
     <div className="home-v3">
       <header className="home-nav">
@@ -34,8 +34,8 @@ export default function Landing() {
         <nav aria-label="Main navigation">
           <a href="#connection">The connection</a>
           <a href="#channels">Ways to report</a>
-          <Link href="/hospital" className="home-access">
-            Hospital access <ArrowUpRight size={16} />
+          <Link href="/organisation" className="home-access">
+            Organisation access <ArrowUpRight size={16} />
           </Link>
         </nav>
       </header>
@@ -57,8 +57,8 @@ export default function Landing() {
               your study team. Stay connected, wherever life takes you.
             </p>
             <div className="home-actions">
-              <Link className="btn btn-primary" href="/hospital">
-                Enter hospital code <ArrowRight size={18} />
+              <Link className="btn btn-primary" href="/organisation">
+                Enter organisation code <ArrowRight size={18} />
               </Link>
               <a href="#connection" className="home-secondary">
                 Meet ClinOps <ArrowUpRight size={17} />
@@ -109,7 +109,7 @@ export default function Landing() {
               </span>
               <div>
                 <small>THE PEOPLE BEHIND YOUR CARE</small>
-                <strong>Your hospital. Your study team.</strong>
+                <strong>Your organisation. Your study team.</strong>
               </div>
               <span className="scene-dot" />
             </div>
@@ -139,7 +139,7 @@ export default function Landing() {
               );
             })}
           </div>
-          <small>Available channels are set up by your hospital.</small>
+          <small>Available channels are set up by your organisation.</small>
         </section>
         <section className="home-connection" id="connection">
           <div>
@@ -160,8 +160,8 @@ export default function Landing() {
               <div>
                 <h3>Find your care team</h3>
                 <p>
-                  Enter the hospital code your team provided. We remember your
-                  hospital on this device.
+                  Enter the organisation code your team provided. We remember
+                  your organisation on this device.
                 </p>
               </div>
             </li>
@@ -200,20 +200,20 @@ export default function Landing() {
               be the price of being heard.
             </h2>
             <p>
-              SMS and USSD give connected hospitals a way to receive updates
-              from basic phones, without mobile data. Your hospital will provide
-              the number or code when its service is available.
+              SMS and USSD give research organisations a way to receive updates
+              from basic phones, without mobile data. Your organisation will
+              provide the number or code when its service is available.
             </p>
           </div>
-          <Link href="/hospital" className="home-secondary">
-            Connect to your hospital <ArrowUpRight size={18} />
+          <Link href="/organisation" className="home-secondary">
+            Connect to your organisation <ArrowUpRight size={18} />
           </Link>
         </section>
         <section className="home-closing">
           <span>YOUR NEXT UPDATE MATTERS.</span>
           <h2>Let’s stay connected.</h2>
-          <Link href="/hospital" className="btn btn-primary">
-            Enter hospital code <ArrowRight size={18} />
+          <Link href="/organisation" className="btn btn-primary">
+            Enter organisation code <ArrowRight size={18} />
           </Link>
           <p>
             If you need urgent medical help, do not wait for an online reply.
@@ -222,9 +222,9 @@ export default function Landing() {
       </main>
       <footer className="home-footer">
         <Brand />
-        <p>ClinOps Autopilot · Connected clinical trial care</p>
-        <Link href="/hospital">
-          Hospital access <ArrowUpRight size={14} />
+        <p>ClinOps Autopilot · Connected clinical study care</p>
+        <Link href="/organisation">
+          Organisation access <ArrowUpRight size={14} />
         </Link>
       </footer>
     </div>

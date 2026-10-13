@@ -145,7 +145,7 @@ export function ChannelPreferences() {
             I agree to receive these alerts at this destination.
           </label>
           <p className="field-hint">
-            For Telegram, start the hospital’s bot first. WhatsApp alerts
+            For Telegram, start the organisation’s bot first. WhatsApp alerts
             require an approved notification template.
           </p>
           <button className="btn btn-primary" disabled={busy}>

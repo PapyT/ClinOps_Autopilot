@@ -4,9 +4,9 @@ export default function NotFound() {
     <div className="center-page">
       <section className="panel password-panel">
         <h1>Page not found</h1>
-        <p>Return to your hospital workspace to continue.</p>
+        <p>Return to your organisation workspace to continue.</p>
         <Link href="/" className="btn btn-primary">
-          Open hospital workspace
+          Open organisation workspace
         </Link>
       </section>
     </div>

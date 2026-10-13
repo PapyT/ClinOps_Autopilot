@@ -41,7 +41,7 @@ export default function ClockPage() {
           </button>
         </div>
         <p className="subtitle">
-          Set a deadline during case review using the applicable trial,
+          Set a deadline during case review using the applicable study,
           jurisdiction, and rule version. Severity alone does not determine a
           regulatory deadline.
         </p>
@@ -56,7 +56,7 @@ export default function ClockPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Case / trial</th>
+                  <th>Case / study</th>
                   <th>Deadline</th>
                   <th>Status</th>
                   <th>Rule</th>

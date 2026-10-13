@@ -39,8 +39,8 @@ export function ParticipantChannels() {
       ))}
       {!channels.length && !error && (
         <p className="field-hint">
-          Your hospital hasn’t published another reporting channel yet. You can
-          use this portal now.
+          Your organisation hasn’t published another reporting channel yet. You
+          can use this portal now.
         </p>
       )}
       {channels.some((c) => c.provider === "sms") && (

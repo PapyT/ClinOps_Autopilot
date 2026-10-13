@@ -209,6 +209,7 @@ export function CaseView({ id }: { id: string }) {
                   ? "Report received securely"
                   : `Received ${date(ca!.first_received_at || ca!.created_at)}`}
               </span>
+              {detail.site && <span>{detail.site.name}</span>}
               <Badge value={ca!.state} />
               {!participant && <Badge value={ca!.severity || "Unassessed"} />}
             </div>
@@ -503,7 +504,7 @@ export function CaseView({ id }: { id: string }) {
                       )}
                       {guidance.length > 0 && (
                         <select
-                          aria-label="Use approved trial guidance"
+                          aria-label="Use approved study guidance"
                           value=""
                           onChange={(e) => {
                             const g = guidance.find(
@@ -512,7 +513,7 @@ export function CaseView({ id }: { id: string }) {
                             if (g) field("reply", g.body);
                           }}
                         >
-                          <option value="">Use approved trial guidance…</option>
+                          <option value="">Use approved study guidance…</option>
                           {guidance.map((g) => (
                             <option key={g.id} value={g.id}>
                               {g.title} · {g.version}
@@ -530,7 +531,7 @@ export function CaseView({ id }: { id: string }) {
                       </button>
                     </div>
                     <p className="field-hint">
-                      Check symptoms and trial guidance before giving advice.
+                      Check symptoms and study guidance before giving advice.
                       USSD and voice reports require a phone follow-up.
                     </p>
                     <div className="decision-actions">

@@ -13,12 +13,14 @@ from database.client import supabase
 from portal.models import (
     Account,
     Decision,
-    HospitalInput,
+    OrganisationInput,
     IntegrationInput,
     Login,
     Report,
-    TrialInput,
+    StudyInput,
     Upload,
+    SiteInput,
+    MemberScopeInput,
 )
 from portal.security import (
     Identity,
@@ -30,26 +32,32 @@ from portal.security import (
     public_hospital,
     ready,
     staff,
+    scoped,
+    site_access,
+    participant_access,
+    study_ids,
+    oversight,
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/v2", tags=["Hospital platform"])
+router = APIRouter(prefix="/api/v2", tags=["Organisation platform"])
 BUCKET = "clinops-private"
 
 
 @router.get("/health")
 def health():
-    return {"status": "running", "version": 3}
+    return {"status": "running", "version": 4}
 
 
-@router.get("/hospital/{code}")
+@router.get("/organisation/{code}")
+@router.get("/hospital/{code}", include_in_schema=False)
 def hospital_entry(code: str, request: Request):
     limited(request, "entry", 30)
     h = one("clinops_hospitals", entry_code=code.strip().upper(), active=True)
     if not h:
         raise HTTPException(
             404,
-            "Hospital code not recognised. Check the code provided by your care team.",
+            "Organisation code not recognised. Check the code provided by your care team.",
         )
     return public_hospital(h)
 
@@ -97,13 +105,18 @@ def login(body: Login, request: Request):
             "refresh_token": session.refresh_token,
         }
     except Exception:
-        raise HTTPException(401, "Sign-in details are incorrect for this hospital")
+        raise HTTPException(401, "Sign-in details are incorrect for this organisation")
 
 
 @router.get("/me")
 def me(user: Identity = Depends(identity)):
     return {
+        "organisation": public_hospital(user.hospital),
         "hospital": public_hospital(user.hospital),
+        "site_ids": list(user.site_ids),
+        "site": (
+            site_access(user.participant["site_id"], user) if user.participant else None
+        ),
         "membership": user.membership,
         "participant": user.participant,
     }
@@ -134,11 +147,12 @@ def cases(
     q = (
         supabase.table("clinops_cases")
         .select(
-            "*,clinops_participants(participant_code),clinops_trials(name)",
+            "*,clinops_participants(participant_code),clinops_trials(name),clinops_sites(name,site_code)",
             count="exact",
         )
         .eq("hospital_id", user.hospital_id)
     )
+    q = scoped(q, user)
     if user.role == "participant":
         q = q.eq("participant_id", user.participant["id"])
     if state:
@@ -167,6 +181,7 @@ def cases(
 @router.get("/cases/{case_id}")
 def detail(case_id: UUID, user: Identity = Depends(ready)):
     ca = case_access(case_id, user)
+    research_site = site_access(ca["site_id"], user)
     messages = (
         supabase.table("clinops_messages")
         .select("*,clinops_attachments(id,filename,content_type,size_bytes)")
@@ -228,7 +243,13 @@ def detail(case_id: UUID, user: Identity = Depends(ready)):
         .data
         or []
     )
-    return {"case": ca, "messages": messages, "audit": audit, "deliveries": deliveries}
+    return {
+        "case": ca,
+        "site": research_site,
+        "messages": messages,
+        "audit": audit,
+        "deliveries": deliveries,
+    }
 
 
 @router.post("/reports", status_code=201)
@@ -344,7 +365,19 @@ def attachment(attachment_id: UUID, user: Identity = Depends(ready)):
 
 @router.post("/cases/{case_id}/decision")
 def decide(case_id: UUID, body: Decision, user: Identity = Depends(staff)):
-    case_access(case_id, user)
+    ca = case_access(case_id, user)
+    if (
+        body.assigned_to
+        and not supabase.rpc(
+            "clinops_member_can_site",
+            {"h": user.hospital_id, "actor": str(body.assigned_to), "s": ca["site_id"]},
+        )
+        .execute()
+        .data
+    ):
+        raise HTTPException(
+            422, "Assign this case to a team member with access to its site"
+        )
     changes = body.model_dump(
         mode="json", exclude_unset=True, exclude={"expected_version", "state", "reply"}
     )
@@ -386,58 +419,134 @@ def decide(case_id: UUID, body: Decision, user: Identity = Depends(staff)):
 
 @router.get("/stats")
 def stats(user: Identity = Depends(staff)):
-    return supabase.rpc("clinops_stats", {"h": user.hospital_id}).execute().data
+    return (
+        supabase.rpc(
+            "clinops_scope_summary", {"h": user.hospital_id, "actor": user.member_id}
+        )
+        .execute()
+        .data["stats"]
+    )
 
 
 @router.get("/participants")
 def participants(user: Identity = Depends(staff)):
-    return {
-        "data": supabase.table("clinops_participants")
+    q = (
+        supabase.table("clinops_participants")
         .select(
-            "*,clinops_memberships(full_name,login_name,active),clinops_trials(name)"
+            "*,clinops_memberships(full_name,login_name,active),clinops_trials(name),clinops_sites(name,site_code)"
         )
         .eq("hospital_id", user.hospital_id)
-        .order("created_at", desc=True)
-        .limit(200)
-        .execute()
-        .data
+    )
+    return {
+        "data": scoped(q, user).order("created_at", desc=True).limit(200).execute().data
     }
 
 
-@router.get("/trials")
+@router.get("/studies")
+@router.get("/trials", include_in_schema=False)
 def trials(user: Identity = Depends(ready)):
     q = supabase.table("clinops_trials").select("*").eq("hospital_id", user.hospital_id)
-    if user.role == "participant":
-        q = q.eq("id", user.participant["trial_id"])
-    return {"data": q.order("name").execute().data}
-
-
-@router.post("/trials", status_code=201)
-def create_trial(body: TrialInput, user: Identity = Depends(admin)):
-    return {
-        "data": supabase.table("clinops_trials")
-        .insert({"hospital_id": user.hospital_id, **body.model_dump()})
+    ids = study_ids(user)
+    if ids is not None:
+        q = q.in_("id", ids)
+    rows = q.order("name").execute().data or []
+    links = (
+        scoped(
+            supabase.table("clinops_study_sites")
+            .select("trial_id,site_id")
+            .eq("hospital_id", user.hospital_id),
+            user,
+        )
         .execute()
-        .data[0]
+        .data
+        or []
+    )
+    for row in rows:
+        row["site_ids"] = [
+            link["site_id"] for link in links if link["trial_id"] == row["id"]
+        ]
+    return {"data": rows}
+
+
+@router.post("/studies", status_code=201)
+@router.post("/trials", status_code=201, include_in_schema=False)
+def create_trial(body: StudyInput, user: Identity = Depends(admin)):
+    for site in body.site_ids:
+        site_access(site, user, active=True)
+    return {
+        "data": supabase.rpc(
+            "clinops_create_study",
+            {
+                "h": user.hospital_id,
+                "actor": user.member_id,
+                "data": body.model_dump(mode="json", exclude={"site_ids"}),
+                "sites": [str(i) for i in body.site_ids],
+            },
+        )
+        .execute()
+        .data
     }
 
 
 @router.get("/members")
 def members(user: Identity = Depends(staff)):
-    return {
-        "data": supabase.table("clinops_memberships")
-        .select("id,role,full_name,login_name,active,created_at")
+    q = (
+        supabase.table("clinops_memberships")
+        .select("id,role,full_name,login_name,active,access_scope,created_at")
         .eq("hospital_id", user.hospital_id)
-        .order("created_at", desc=True)
+    )
+    if user.site_scoped:
+        assignments = (
+            scoped(
+                supabase.table("clinops_site_memberships")
+                .select("membership_id")
+                .eq("hospital_id", user.hospital_id),
+                user,
+            )
+            .execute()
+            .data
+            or []
+        )
+        people = (
+            scoped(
+                supabase.table("clinops_participants")
+                .select("membership_id")
+                .eq("hospital_id", user.hospital_id),
+                user,
+            )
+            .execute()
+            .data
+            or []
+        )
+        ids = list(
+            {r["membership_id"] for r in assignments + people} | {user.member_id}
+        )
+        q = q.or_(
+            "id.in.(" + ",".join(ids) + "),role.eq.admin,access_scope.eq.organisation"
+        )
+    rows = q.order("created_at", desc=True).execute().data or []
+    assignments = (
+        scoped(
+            supabase.table("clinops_site_memberships")
+            .select("membership_id,site_id")
+            .eq("hospital_id", user.hospital_id),
+            user,
+        )
         .execute()
         .data
-    }
+        or []
+    )
+    for row in rows:
+        row["site_ids"] = [
+            a["site_id"] for a in assignments if a["membership_id"] == row["id"]
+        ]
+    return {"data": rows}
 
 
 @router.post("/accounts", status_code=201)
 def account(body: Account, user: Identity = Depends(staff)):
     if body.role != "participant" and user.role != "admin":
-        raise HTTPException(403, "Only hospital admins can create staff accounts")
+        raise HTTPException(403, "Only organisation admins can create staff accounts")
     if body.role == "participant" and (
         not body.trial_id
         or not one(
@@ -447,7 +556,27 @@ def account(body: Account, user: Identity = Depends(staff)):
             active=True,
         )
     ):
-        raise HTTPException(422, "Choose an active trial in this hospital")
+        raise HTTPException(422, "Choose an active trial in this organisation")
+    if body.role == "participant":
+        if not body.site_id:
+            raise HTTPException(422, "Choose the participant’s research site")
+        site_access(body.site_id, user, active=True)
+        if not one(
+            "clinops_study_sites",
+            hospital_id=user.hospital_id,
+            trial_id=body.trial_id,
+            site_id=body.site_id,
+        ):
+            raise HTTPException(
+                422, "This research site is not connected to the selected study"
+            )
+    if body.role == "staff":
+        if body.access_scope == "site" and not body.site_ids:
+            raise HTTPException(
+                422, "Assign at least one research site to this staff member"
+            )
+        for site in body.site_ids:
+            site_access(site, user, active=True)
     alias = body.login_name.lower()
     if one("clinops_memberships", hospital_id=user.hospital_id, login_name=alias):
         raise HTTPException(409, "This login name is already in use")
@@ -464,6 +593,11 @@ def account(body: Account, user: Identity = Depends(staff)):
                     "hospital_id": user.hospital_id,
                     "user_id": str(created.id),
                     "role": body.role,
+                    "access_scope": (
+                        "organisation"
+                        if body.role == "admin"
+                        else body.access_scope if body.role == "staff" else "site"
+                    ),
                     "full_name": body.full_name,
                     "login_name": alias,
                     "contact_email": body.email,
@@ -479,12 +613,24 @@ def account(body: Account, user: Identity = Depends(staff)):
                     "hospital_id": user.hospital_id,
                     "membership_id": member["id"],
                     "trial_id": str(body.trial_id),
+                    "site_id": str(body.site_id),
                     "participant_code": alias.upper(),
                     "email": body.email,
                     "phone": body.phone,
                     "language": body.language,
                     "telegram_id": body.telegram_id,
                 }
+            ).execute()
+        if body.role == "staff":
+            supabase.rpc(
+                "clinops_set_member_scope",
+                {
+                    "h": user.hospital_id,
+                    "actor": user.member_id,
+                    "target": member["id"],
+                    "scope": body.access_scope,
+                    "sites": [str(i) for i in body.site_ids],
+                },
             ).execute()
         supabase.table("clinops_audit").insert(
             {
@@ -503,6 +649,7 @@ def account(body: Account, user: Identity = Depends(staff)):
     return {
         "login_name": alias,
         "temporary_password": password,
+        "organisation_code": user.hospital["entry_code"],
         "hospital_code": user.hospital["entry_code"],
         "must_change_password": True,
     }
@@ -541,6 +688,13 @@ def reset(member_id: UUID, user: Identity = Depends(staff)):
     )
     if not m or (user.role == "staff" and m["role"] != "participant"):
         raise HTTPException(404, "Account not found")
+    if user.role == "staff":
+        p = one(
+            "clinops_participants", membership_id=m["id"], hospital_id=user.hospital_id
+        )
+        if not p:
+            raise HTTPException(404, "Participant not found")
+        participant_access(p["id"], user)
     password = secrets.token_urlsafe(15)
     supabase.auth.admin.update_user_by_id(m["user_id"], {"password": password})
     supabase.table("clinops_memberships").update(
@@ -552,12 +706,14 @@ def reset(member_id: UUID, user: Identity = Depends(staff)):
     return {
         "login_name": m["login_name"],
         "temporary_password": password,
+        "organisation_code": user.hospital["entry_code"],
         "hospital_code": user.hospital["entry_code"],
     }
 
 
-@router.patch("/hospital")
-def edit_hospital(body: HospitalInput, user: Identity = Depends(admin)):
+@router.patch("/organisation")
+@router.patch("/hospital", include_in_schema=False)
+def edit_hospital(body: OrganisationInput, user: Identity = Depends(admin)):
     return public_hospital(
         supabase.table("clinops_hospitals")
         .update(body.model_dump())
@@ -567,7 +723,8 @@ def edit_hospital(body: HospitalInput, user: Identity = Depends(admin)):
     )
 
 
-@router.post("/hospital/rotate-code")
+@router.post("/organisation/rotate-code")
+@router.post("/hospital/rotate-code", include_in_schema=False)
 def rotate_code(user: Identity = Depends(admin)):
     code = secrets.token_hex(4).upper()
     return public_hospital(
@@ -602,8 +759,11 @@ def add_integration(body: IntegrationInput, user: Identity = Depends(admin)):
     allowed_prefix = f"CLINOPS_{user.hospital_id.replace('-', '').upper()}_"
     if not body.secret_env.startswith(allowed_prefix):
         raise HTTPException(
-            422, f"Use a hospital-specific secret reference beginning {allowed_prefix}"
+            422,
+            f"Use a organisation-specific secret reference beginning {allowed_prefix}",
         )
+    if body.site_id:
+        site_access(body.site_id, user, active=True)
     combinations = {
         "meta": {"whatsapp"},
         "telegram": {"telegram"},
@@ -623,7 +783,7 @@ def add_integration(body: IntegrationInput, user: Identity = Depends(admin)):
         )
     return {
         "data": supabase.table("clinops_integrations")
-        .insert({"hospital_id": user.hospital_id, **body.model_dump()})
+        .insert({"hospital_id": user.hospital_id, **body.model_dump(mode="json")})
         .execute()
         .data[0]
     }
@@ -648,33 +808,47 @@ def toggle_integration(integration_id: UUID, user: Identity = Depends(admin)):
 def operations(user: Identity = Depends(staff)):
     result = {}
     result["notifications"] = (
-        supabase.table("clinops_notifications")
-        .select("*")
-        .eq("hospital_id", user.hospital_id)
+        scoped(
+            supabase.table("clinops_notifications")
+            .select("*")
+            .eq("hospital_id", user.hospital_id),
+            user,
+        )
         .order("created_at", desc=True)
         .limit(30)
         .execute()
         .data
+        or []
     )
     for table, key in [("clinops_jobs", "jobs"), ("clinops_outbox", "deliveries")]:
         result[key] = (
-            supabase.table(table)
-            .select("id,case_id,state,attempts,last_error,created_at")
-            .eq("hospital_id", user.hospital_id)
+            scoped(
+                supabase.table(table)
+                .select("id,case_id,state,attempts,last_error,created_at")
+                .eq("hospital_id", user.hospital_id),
+                user,
+            )
             .in_("state", ["pending", "running", "failed"])
             .order("created_at", desc=True)
             .limit(100)
             .execute()
             .data
+            or []
         )
     result["unmatched"] = (
-        supabase.table("clinops_unmatched")
-        .select("id,sender,body,media,state,last_error,created_at,integration_id")
-        .eq("hospital_id", user.hospital_id)
+        scoped(
+            supabase.table("clinops_unmatched")
+            .select(
+                "id,sender,body,media,state,last_error,created_at,integration_id,site_id"
+            )
+            .eq("hospital_id", user.hospital_id),
+            user,
+        )
         .eq("resolved", False)
         .limit(100)
         .execute()
         .data
+        or []
     )
     return result
 
@@ -689,8 +863,13 @@ def link_unmatched(report_id: UUID, body: LinkReport, user: Identity = Depends(s
     p = one(
         "clinops_participants", id=body.participant_id, hospital_id=user.hospital_id
     )
-    if not r or not p:
+    if not r or not p or (user.site_scoped and r.get("site_id") not in user.site_ids):
         raise HTTPException(404, "Report or participant not found")
+    participant_access(p["id"], user)
+    if r.get("site_id") and r["site_id"] != p["site_id"]:
+        raise HTTPException(
+            422, "This report came through a different research site connection"
+        )
     if r["resolved"] or r["state"] == "running":
         raise HTTPException(
             409, "This report has already been linked or is currently processing"
@@ -708,7 +887,7 @@ def link_unmatched(report_id: UUID, body: LinkReport, user: Identity = Depends(s
 
 
 @router.get("/signals")
-def signals(user: Identity = Depends(staff)):
+def signals(user: Identity = Depends(oversight)):
     return {
         "data": supabase.table("clinops_signals")
         .select("*")
@@ -727,7 +906,7 @@ class SignalDecision(BaseModel):
 
 @router.post("/signals/{signal_id}")
 def signal_decision(
-    signal_id: UUID, body: SignalDecision, user: Identity = Depends(staff)
+    signal_id: UUID, body: SignalDecision, user: Identity = Depends(oversight)
 ):
     r = (
         supabase.table("clinops_signals")
@@ -754,6 +933,10 @@ def signal_decision(
 
 @router.post("/jobs/{job_id}/retry")
 def retry_job(job_id: UUID, user: Identity = Depends(staff)):
+    job = one("clinops_jobs", id=job_id, hospital_id=user.hospital_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    case_access(job["case_id"], user)
     r = (
         supabase.table("clinops_jobs")
         .update(
@@ -778,17 +961,26 @@ def retry_job(job_id: UUID, user: Identity = Depends(staff)):
 
 @router.get("/analytics")
 def analytics(user: Identity = Depends(staff)):
-    return supabase.rpc("clinops_analytics", {"h": user.hospital_id}).execute().data
+    return (
+        supabase.rpc(
+            "clinops_scope_summary", {"h": user.hospital_id, "actor": user.member_id}
+        )
+        .execute()
+        .data["analytics"]
+    )
 
 
 @router.get("/deadlines")
 def deadlines(user: Identity = Depends(staff)):
-    return {
-        "data": supabase.table("clinops_cases")
+    q = (
+        supabase.table("clinops_cases")
         .select(
-            "id,state,regulatory_deadline,deadline_reason,deadline_rule_version,clinops_trials(name)"
+            "id,state,regulatory_deadline,deadline_reason,deadline_rule_version,clinops_trials(name),clinops_sites(name)"
         )
         .eq("hospital_id", user.hospital_id)
+    )
+    return {
+        "data": scoped(q, user)
         .not_.is_("regulatory_deadline", "null")
         .not_.in_("state", ["CLOSED", "REJECTED", "SUBMITTED"])
         .order("regulatory_deadline")
@@ -812,6 +1004,9 @@ def retry_delivery(
     tables = {"deliveries": "clinops_outbox", "ingress": "clinops_unmatched"}
     if queue not in tables:
         raise HTTPException(404, "Queue not found")
+    record = one(tables[queue], id=record_id, hospital_id=user.hospital_id)
+    if not record or (user.site_scoped and record.get("site_id") not in user.site_ids):
+        raise HTTPException(404, "Record not found")
     if queue == "deliveries":
         current = one("clinops_outbox", id=record_id, hospital_id=user.hospital_id)
         if (
@@ -859,6 +1054,7 @@ def staff_submit(body: StaffReport, request: Request, user: Identity = Depends(s
     )
     if not p:
         raise HTTPException(404, "Participant not found")
+    participant_access(p["id"], user)
     if body.case_id:
         ca = case_access(body.case_id, user)
         if ca["participant_id"] != p["id"]:
@@ -903,9 +1099,9 @@ def export_case(case_id: UUID, user: Identity = Depends(staff)):
         }
     ).execute()
     return {
-        "schema_version": 2,
+        "schema_version": 4,
         "exported_at": datetime.now(timezone.utc).isoformat(),
-        "hospital_name": user.hospital["name"],
+        "organisation_name": user.hospital["name"],
         **data,
     }
 
@@ -915,7 +1111,7 @@ def reporting_channels(user: Identity = Depends(ready)):
     rows = (
         supabase.table("clinops_integrations")
         .select(
-            "id,provider,label,public_address,adapter,secret_env,account_identifier"
+            "id,provider,label,public_address,adapter,secret_env,account_identifier,site_id"
         )
         .eq("hospital_id", user.hospital_id)
         .eq("enabled", True)
@@ -925,6 +1121,16 @@ def reporting_channels(user: Identity = Depends(ready)):
     )
     from portal.channels import settings
 
+    if user.role == "participant":
+        rows = [
+            r
+            for r in rows
+            if not r.get("site_id") or r["site_id"] == user.participant["site_id"]
+        ]
+    elif user.site_scoped:
+        rows = [
+            r for r in rows if not r.get("site_id") or r["site_id"] in user.site_ids
+        ]
     return {
         "data": [
             {k: r[k] for k in ("id", "provider", "label", "public_address")}
@@ -975,7 +1181,7 @@ class AlertSubscription(BaseModel):
 def subscriptions(user: Identity = Depends(staff)):
     channels = (
         supabase.table("clinops_integrations")
-        .select("id,label,provider,enabled")
+        .select("id,label,provider,enabled,site_id")
         .eq("hospital_id", user.hospital_id)
         .in_("provider", ["email", "whatsapp", "telegram"])
         .execute()
@@ -991,6 +1197,10 @@ def subscriptions(user: Identity = Depends(staff)):
         .data
         or []
     )
+    if user.site_scoped:
+        channels = [
+            c for c in channels if not c.get("site_id") or c["site_id"] in user.site_ids
+        ]
     return {"data": rows, "channels": channels}
 
 
@@ -1001,6 +1211,8 @@ def subscribe(body: AlertSubscription, user: Identity = Depends(staff)):
     )
     if not cfg or cfg["provider"] not in ("email", "whatsapp", "telegram"):
         raise HTTPException(422, "Choose a hospital alert channel")
+    if cfg.get("site_id") and user.site_scoped and cfg["site_id"] not in user.site_ids:
+        raise HTTPException(404, "Alert channel not found")
     if not body.consent:
         raise HTTPException(422, "Consent is required for external notifications")
     import re
@@ -1046,6 +1258,9 @@ def guidance(trial_id: UUID | None = None, user: Identity = Depends(staff)):
         .eq("hospital_id", user.hospital_id)
         .eq("active", True)
     )
+    ids = study_ids(user)
+    if ids is not None:
+        query = query.in_("trial_id", ids)
     if trial_id:
         query = query.eq("trial_id", str(trial_id))
     return {"data": query.order("approved_at", desc=True).execute().data or []}
@@ -1058,7 +1273,7 @@ def add_guidance(body: GuidanceInput, user: Identity = Depends(admin)):
             422, "Confirm that the study clinical lead approved this wording"
         )
     if not one("clinops_trials", id=body.trial_id, hospital_id=user.hospital_id):
-        raise HTTPException(404, "Trial not found")
+        raise HTTPException(404, "Study not found")
     data = body.model_dump(mode="json", exclude={"clinical_approval_confirmed"})
     return {
         "data": supabase.table("clinops_guidance")
@@ -1078,4 +1293,127 @@ def retire_guidance(guidance_id: UUID, user: Identity = Depends(admin)):
     supabase.table("clinops_guidance").update({"active": False}).eq(
         "id", str(guidance_id)
     ).eq("hospital_id", user.hospital_id).execute()
+    return {"saved": True}
+
+
+@router.get("/sites")
+def sites(user: Identity = Depends(ready)):
+    query = (
+        supabase.table("clinops_sites").select("*").eq("hospital_id", user.hospital_id)
+    )
+    if user.role == "participant":
+        query = query.eq("id", user.participant["site_id"])
+    return {"data": scoped(query, user).order("name").execute().data or []}
+
+
+@router.post("/sites", status_code=201)
+def add_site(body: SiteInput, user: Identity = Depends(admin)):
+    values = {
+        **body.model_dump(),
+        "hospital_id": user.hospital_id,
+        "site_code": body.site_code.upper(),
+    }
+    if one(
+        "clinops_sites", hospital_id=user.hospital_id, site_code=values["site_code"]
+    ):
+        raise HTTPException(409, "This site code is already in use")
+    row = supabase.table("clinops_sites").insert(values).execute().data[0]
+    supabase.table("clinops_audit").insert(
+        {
+            "hospital_id": user.hospital_id,
+            "actor_id": user.member_id,
+            "action": "SITE_CREATED",
+            "details": {"site_id": row["id"]},
+        }
+    ).execute()
+    return {"data": row}
+
+
+@router.post("/sites/{site_id}")
+def edit_site(site_id: UUID, body: SiteInput, user: Identity = Depends(admin)):
+    current = site_access(site_id, user)
+    if not body.active:
+        if (
+            current["is_primary"]
+            or supabase.table("clinops_participants")
+            .select("id", count="exact")
+            .eq("hospital_id", user.hospital_id)
+            .eq("site_id", str(site_id))
+            .limit(1)
+            .execute()
+            .count
+        ):
+            raise HTTPException(
+                409, "Keep the primary site and sites with enrolled participants active"
+            )
+    row = (
+        supabase.table("clinops_sites")
+        .update({**body.model_dump(), "site_code": body.site_code.upper()})
+        .eq("id", str(site_id))
+        .eq("hospital_id", user.hospital_id)
+        .execute()
+        .data[0]
+    )
+    supabase.table("clinops_audit").insert(
+        {
+            "hospital_id": user.hospital_id,
+            "actor_id": user.member_id,
+            "action": "SITE_UPDATED",
+            "details": {"site_id": str(site_id)},
+        }
+    ).execute()
+    return {"data": row}
+
+
+@router.post("/members/{member_id}/scope")
+def member_scope(
+    member_id: UUID, body: MemberScopeInput, user: Identity = Depends(admin)
+):
+    target = one("clinops_memberships", id=member_id, hospital_id=user.hospital_id)
+    if not target or target["role"] != "staff":
+        raise HTTPException(404, "Staff member not found")
+    for site in body.site_ids:
+        site_access(site, user, active=True)
+    if body.access_scope == "site" and not body.site_ids:
+        raise HTTPException(422, "Assign at least one site")
+    supabase.rpc(
+        "clinops_set_member_scope",
+        {
+            "h": user.hospital_id,
+            "actor": user.member_id,
+            "target": str(member_id),
+            "scope": body.access_scope,
+            "sites": [str(i) for i in body.site_ids],
+        },
+    ).execute()
+    return {"saved": True}
+
+
+class StudySiteInput(BaseModel):
+    site_id: UUID
+
+
+@router.post("/studies/{study_id}/sites")
+def connect_study_site(
+    study_id: UUID, body: StudySiteInput, user: Identity = Depends(admin)
+):
+    if not one("clinops_trials", id=study_id, hospital_id=user.hospital_id):
+        raise HTTPException(404, "Study not found")
+    site_access(body.site_id, user, active=True)
+    supabase.table("clinops_study_sites").upsert(
+        {
+            "hospital_id": user.hospital_id,
+            "trial_id": str(study_id),
+            "site_id": str(body.site_id),
+        },
+        on_conflict="trial_id,site_id",
+    ).execute()
+    supabase.table("clinops_audit").insert(
+        {
+            "hospital_id": user.hospital_id,
+            "actor_id": user.member_id,
+            "action": "STUDY_SITE_CONNECTED",
+            "details": {"study_id": str(study_id), "site_id": str(body.site_id)},
+        }
+    ).execute()
     return {"saved": True}

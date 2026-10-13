@@ -1,4 +1,4 @@
-param([switch]$SetupHospital)
+param([Alias("SetupHospital")][switch]$SetupOrganisation)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -26,13 +26,13 @@ try {
     }
     $channelArgs += @('--env', 'CLINOPS_MEDIA_HOSTS=lookaside.fbsbx.com,api.telegram.org')
     if ($env:CLINOPS_GATEWAY_HOSTS) { $channelArgs += @('--env', 'CLINOPS_GATEWAY_HOSTS') }
-    if ($SetupHospital) {
-        $hospital = Read-Host 'Hospital name'
+    if ($SetupOrganisation) {
+        $organisation = Read-Host 'Organisation name'
         $city = Read-Host 'City'
         $adminName = Read-Host 'Administrator name'
         $login = Read-Host 'Administrator login name'
-        if (-not $hospital -or -not $adminName -or -not $login) { throw 'Hospital, administrator and login names are required.' }
-        docker compose -f compose.worker.yaml run --rm --build @channelArgs worker python -m portal.bootstrap --hospital "$hospital" --city "$city" --admin-name "$adminName" --login "$login"
+        if (-not $organisation -or -not $adminName -or -not $login) { throw 'Organisation, administrator and login names are required.' }
+        docker compose -f compose.worker.yaml run --rm --build @channelArgs worker python -m portal.bootstrap --organisation "$organisation" --city "$city" --admin-name "$adminName" --login "$login"
     } else {
         Write-Host 'Worker running. Keep this window open during testing. Press Ctrl+C to stop.'
         docker compose -f compose.worker.yaml run --rm --build @channelArgs worker

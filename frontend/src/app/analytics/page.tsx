@@ -26,7 +26,11 @@ export default function AnalyticsPage() {
     <Shell
       title="See the patterns in your care"
       eyebrow="ANALYTICS"
-      description="Hospital-wide report counts, with original messages preserved for review."
+      description={
+        member?.role === "staff" && member.access_scope === "site"
+          ? "Report counts for your assigned research sites."
+          : "Report counts across your organisation’s research sites."
+      }
     >
       <ErrorBox message={error} />
       <div className="stats-grid">
@@ -52,7 +56,7 @@ export default function AnalyticsPage() {
             {!data || !Object.keys(data[key]).length ? (
               <Empty
                 title="No reports yet"
-                description="Counts appear once your hospital receives reports."
+                description="Counts appear once your organisation receives reports."
               />
             ) : (
               <div className="notification-list">

@@ -11,7 +11,14 @@ import {
   Radio,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { BASE, Integration, errorMessage, post, request } from "@/lib/portal";
+import {
+  BASE,
+  ResearchSite,
+  Integration,
+  errorMessage,
+  post,
+  request,
+} from "@/lib/portal";
 import { Shell } from "@/components/shell";
 import { Badge, Empty, ErrorBox, Modal } from "@/components/ui";
 const icons = {
@@ -23,12 +30,14 @@ const icons = {
   ussd: Radio,
 };
 export default function Integrations() {
-  const { member, hospital } = useAuth();
+  const { member, organisation } = useAuth();
   const [data, setData] = useState<Integration[]>([]);
+  const [sites, setSites] = useState<ResearchSite[]>([]);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
+    site_id: "",
     provider: "email",
     label: "",
     secret_env: "",
@@ -40,7 +49,12 @@ export default function Integrations() {
   const load = useCallback(async () => {
     if (member?.role !== "admin" || member.must_change_password) return;
     try {
-      setData((await request<{ data: Integration[] }>("/integrations")).data);
+      const [r, s] = await Promise.all([
+        request<{ data: Integration[] }>("/integrations"),
+        request<{ data: ResearchSite[] }>("/sites"),
+      ]);
+      setData(r.data);
+      setSites(s.data);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -58,7 +72,7 @@ export default function Integrations() {
     e.preventDefault();
     setBusy(true);
     try {
-      await post("/integrations", form);
+      await post("/integrations", { ...form, site_id: form.site_id || null });
       setShow(false);
       await load();
     } catch (e) {
@@ -83,7 +97,7 @@ export default function Integrations() {
       <div className="integration-intro">
         <Plug size={24} />
         <div>
-          <h3>One hospital. One reporting history.</h3>
+          <h3>One organisation. One reporting history.</h3>
           <p>
             Each connector has its own authenticated endpoint. External reports
             are saved before analysis; unmatched senders stay available for
@@ -98,7 +112,7 @@ export default function Integrations() {
           onClick={() => {
             setForm({
               ...form,
-              secret_env: `CLINOPS_${hospital?.id.replaceAll("-", "").toUpperCase()}_${form.provider.toUpperCase()}`,
+              secret_env: `CLINOPS_${organisation?.id.replaceAll("-", "").toUpperCase()}_${form.provider.toUpperCase()}`,
             });
             setShow(true);
           }}
@@ -133,8 +147,13 @@ export default function Integrations() {
                   />
                 </div>
                 <h2>{i.label}</h2>
+                <p className="field-hint">
+                  {i.site_id
+                    ? sites.find((s) => s.id === i.site_id)?.name
+                    : "Shared organisation channel"}
+                </p>
                 <p className="small-muted">
-                  {i.provider.toUpperCase()} • Hospital-specific connection
+                  {i.provider.toUpperCase()} • Organisation-specific connection
                 </p>
                 <label>Receiving endpoint</label>
                 <div className="endpoint">
@@ -184,6 +203,24 @@ export default function Integrations() {
         <Modal title="Add a reporting channel" onClose={() => setShow(false)}>
           <form onSubmit={create}>
             <label>
+              Receiving scope
+              <select
+                value={form.site_id}
+                onChange={(e) => setForm({ ...form, site_id: e.target.value })}
+              >
+                <option value="">
+                  All organisation sites · shared channel
+                </option>
+                {sites
+                  .filter((s) => s.active)
+                  .map((s) => (
+                    <option value={s.id} key={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
               Channel
               <select
                 value={form.provider}
@@ -199,7 +236,7 @@ export default function Integrations() {
                           : e.target.value === "whatsapp"
                             ? "meta"
                             : "gateway",
-                    secret_env: `CLINOPS_${hospital?.id.replaceAll("-", "").toUpperCase()}_${e.target.value.toUpperCase()}`,
+                    secret_env: `CLINOPS_${organisation?.id.replaceAll("-", "").toUpperCase()}_${e.target.value.toUpperCase()}`,
                   })
                 }
               >
@@ -241,7 +278,7 @@ export default function Integrations() {
                 onChange={(e) =>
                   setForm({ ...form, public_address: e.target.value })
                 }
-                placeholder="e.g. +234…, research@hospital.org or *123#"
+                placeholder="e.g. +234…, research@organisation.org or *123#"
               />
             </label>
             <label>
