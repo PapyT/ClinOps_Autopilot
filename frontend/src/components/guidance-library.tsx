@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/lib/auth";
-import { request, post, errorMessage, Trial } from "@/lib/portal";
+import { request, post, errorMessage, Study } from "@/lib/portal";
 import { ErrorBox, Modal } from "./ui";
 type Guidance = {
   id: string;
@@ -13,7 +13,7 @@ type Guidance = {
 export function GuidanceLibrary() {
   const { member } = useAuth();
   const [rows, setRows] = useState<Guidance[]>([]),
-    [trials, setTrials] = useState<Trial[]>([]),
+    [studies, setStudies] = useState<Study[]>([]),
     [show, setShow] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -30,10 +30,10 @@ export function GuidanceLibrary() {
     try {
       const [g, t] = await Promise.all([
         request<{ data: Guidance[] }>("/guidance"),
-        request<{ data: Trial[] }>("/trials"),
+        request<{ data: Study[] }>("/studies"),
       ]);
       setRows(g.data);
-      setTrials(t.data);
+      setStudies(t.data);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -70,7 +70,7 @@ export function GuidanceLibrary() {
   return (
     <section className="panel small-panel">
       <p className="eyebrow">CONSISTENT, REVIEWED RESPONSES</p>
-      <h2>Trial guidance library</h2>
+      <h2>Study guidance library</h2>
       <p>
         Store wording approved by the study clinical lead. Staff can insert it
         into a case reply, check that it applies, and approve sending.
@@ -112,19 +112,19 @@ export function GuidanceLibrary() {
       </button>
       {show && (
         <Modal
-          title="Add approved trial guidance"
+          title="Add approved study guidance"
           onClose={() => setShow(false)}
         >
           <form onSubmit={save}>
             <label>
-              Trial
+              Study
               <select
                 required
                 value={form.trial_id}
                 onChange={(e) => setForm({ ...form, trial_id: e.target.value })}
               >
-                <option value="">Choose a trial</option>
-                {trials.map((t) => (
+                <option value="">Choose a study</option>
+                {studies.map((t) => (
                   <option value={t.id} key={t.id}>
                     {t.name}
                   </option>

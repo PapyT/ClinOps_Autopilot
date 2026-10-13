@@ -6,21 +6,21 @@ The Vercel frontend tracks main. The free Render API currently tracks `feature/h
 
 ## Update the laptop worker
 
-Stop the old worker with Ctrl+C. Download the latest **main** ZIP, extract it and run `powershell -ExecutionPolicy Bypass -File .\start-worker.ps1` in the new folder. Do not run `-SetupHospital` again for the existing hospital. Docker reuses cached layers where possible.
+Stop the old worker with Ctrl+C. Download the latest **main** ZIP, extract it and run `powershell -ExecutionPolicy Bypass -File .\start-worker.ps1` in the new folder. Do not run `-SetupOrganisation` again for the existing organisation. Docker reuses cached layers where possible.
 
-Set hospital-specific channel variables in the same PowerShell session before launching. The script forwards variable names without printing their values. Render API credentials are not automatically available on the laptop. Use a local secret manager or hidden prompts; never put provider keys in chat or Git.
+Set organisation-specific channel variables in the same PowerShell session before launching. The script forwards variable names without printing their values. Render API credentials are not automatically available on the laptop. Use a local secret manager or hidden prompts; never put provider keys in chat or Git.
 
-## Hospital workflow
+## Organisation workflow
 
-1. Admin creates an active trial, then enrols participants. The assigned login name, uppercased, is the participant's reporting code; the hospital entry code is separate.
+1. Admin creates an active trial, then enrols participants. The assigned login name, uppercased, is the participant's reporting code; the organisation entry code is separate.
 2. Record the participant's correct +country-code phone, email and/or private Telegram chat ID. A code is a routing hint, never authority to read medical history. Shared, changed and unknown contacts are retained in Operations for staff matching.
 3. Add a connection in Integrations with its adapter and participant-facing address. Provision its secrets on the API and worker; enable after configuration. “Configured” means required values exist, not that delivery has been tested.
-4. Staff opt in under Operations → Your external alerts. Telegram users must start the hospital bot. WhatsApp needs a recipient's opt-in and approved staff-alert template.
-5. Admin records clinician-approved wording under Hospital settings → Trial guidance library, with trial and version. Staff select, review and send it from the case. Retiring a version removes it from future choices.
+4. Staff opt in under Operations → Your external alerts. Telegram users must start the organisation bot. WhatsApp needs a recipient's opt-in and approved staff-alert template.
+5. Admin records clinician-approved wording under Organisation settings → Trial guidance library, with trial and version. Staff select, review and send it from the case. Retiring a version removes it from future choices.
 
 ## Credential references
 
-`PREFIX` means the hospital-specific environment reference shown in Integrations. Its value is a random webhook credential. Additional keys use the suffixes below. Never use NEXT_PUBLIC variables for these.
+`PREFIX` means the organisation-specific environment reference shown in Integrations. Its value is a random webhook credential. Additional keys use the suffixes below. Never use NEXT_PUBLIC variables for these.
 
 | Adapter | Channels | Additional environment suffixes |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ AI offers assessment suggestions and a response draft, never autonomous medical 
 
 “Approve & send reply” saves the exact reply in the portal and queues it to the latest reporting channel. USSD/voice produce a phone-follow-up task. SMS replies can span multiple billable message segments. WhatsApp free-form replies require a 24-hour user-initiated window; expired windows are surfaced for staff follow-up.
 
-Staff notifications go only to explicit subscriptions for reviewed AE/SAE cases or urgent reports awaiting verification. Routine unverified events stay in the workspace. The WhatsApp staff template must have one body parameter for the case reference (or `Operations`). Suggested approved wording: “A ClinOps safety update needs your review. Reference: {{1}}. Open your secure hospital workspace.” Store its approved name in `_ALERT_TEMPLATE`.
+Staff notifications go only to explicit subscriptions for reviewed AE/SAE cases or urgent reports awaiting verification. Routine unverified events stay in the workspace. The WhatsApp staff template must have one body parameter for the case reference (or `Operations`). Suggested approved wording: “A ClinOps safety update needs your review. Reference: {{1}}. Open your secure organisation workspace.” Store its approved name in `_ALERT_TEMPLATE`.
 
 Response history records originals, automatic receipts, staff replies, attempts and provider receipts. `accepted` means provider acceptance, not handset delivery or reading. Native-provider timeouts/crashes can leave acceptance uncertain; the worker pauses these deliveries for operator reconciliation before retry. Gateways should honour Idempotency-Key. Before a sender is linked, source and receipt remain in Operations/storage.
 
@@ -60,4 +60,4 @@ Response history records originals, automatic receipts, staff replies, attempts 
 
 Use synthetic participants and destinations: full trial name without refocusing; trial and participant creation; portal report and receipt; duplicate SMS callback; invalid credential; shared phone matching; USSD cancel/confirm; media failure retained; reply on original channel; subscription opt-out; routine versus urgent/verified alert; outage/retry; saved reply and acceptance history. A channel is live only after a real provider round trip.
 
-Provider account activation, number provisioning, fees, clinical approval, response hours and staffing require hospital/operator setup.
+Provider account activation, number provisioning, fees, clinical approval, response hours and staffing require organisation/operator setup.

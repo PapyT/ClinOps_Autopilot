@@ -20,13 +20,13 @@ powershell -ExecutionPolicy Bypass -File .\start-worker.ps1
 
 The launcher asks for the service-role key with hidden input. It passes the key through the process environment; it does not write it into a file. Docker builds Python and ffmpeg automatically. Leave the window open while testing, and press Ctrl+C to stop. The temporary container is removed when it exits. Anyone with administrative access to Docker can inspect a running container's environment.
 
-Run this separately once to create your first hospital/admin:
+Run this separately once to create your first organisation/admin:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start-worker.ps1 -SetupHospital
+powershell -ExecutionPolicy Bypass -File .\start-worker.ps1 -SetupOrganisation
 ```
 
-Enter hospital details and a temporary password of at least 12 characters. Save the printed hospital code and admin login privately. Do not run provisioning again just to start the worker. Sign in through the preview and change the temporary password when prompted.
+Enter organisation details and a temporary password of at least 12 characters. Save the printed organisation code and admin login privately. Do not run provisioning again just to start the worker. Sign in through the preview and change the temporary password when prompted.
 
 ## Testing limitations
 
@@ -37,3 +37,4 @@ Enter hospital details and a temporary password of at least 12 characters. Save 
 - Use small synthetic reports during testing. Test recorded audio/video with Docker running before relying on those flows.
 
 When ready for a hosted worker, deploy `python -m portal.worker` using the same Docker image and server environment. No report/database migration is needed for moving the worker.
+

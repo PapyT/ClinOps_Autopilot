@@ -13,7 +13,7 @@ import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/portal";
 import { Brand, ErrorBox, Loading } from "@/components/ui";
 export default function Login() {
-  const { hospital, loading, member, signIn, forget } = useAuth();
+  const { organisation, loading, member, signIn, forget } = useAuth();
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -21,7 +21,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!loading && !hospital) router.replace("/hospital");
+    if (!loading && !organisation) router.replace("/organisation");
     if (member)
       router.replace(
         member.must_change_password
@@ -30,7 +30,7 @@ export default function Login() {
             ? "/participant"
             : "/dashboard",
       );
-  }, [hospital, loading, member, router]);
+  }, [organisation, loading, member, router]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -43,13 +43,13 @@ export default function Login() {
       setBusy(false);
     }
   }
-  if (loading || !hospital) return <Loading />;
+  if (loading || !organisation) return <Loading />;
   return (
     <div className="login-grid">
       <aside className="login-story">
         <Brand light />
         <div>
-          <p className="eyebrow">YOUR HOSPITAL. YOUR CARE TEAM.</p>
+          <p className="eyebrow">YOUR ORGANISATION. YOUR CARE TEAM.</p>
           <h1>
             Better care starts
             <br />
@@ -60,11 +60,13 @@ export default function Login() {
             <br />
             Your care team is here to listen.
           </p>
-          <div className="login-hospital">
+          <div className="login-organisation">
             <Building2 size={25} />
             <span>
-              <strong>{hospital.name}</strong>
-              <small>{hospital.city || "Clinical research organisation"}</small>
+              <strong>{organisation.name}</strong>
+              <small>
+                {organisation.city || "Clinical research organisation"}
+              </small>
             </span>
           </div>
         </div>
@@ -74,19 +76,21 @@ export default function Login() {
       </aside>
       <main className="login-main">
         <button
-          className="text-btn switch-hospital"
-          onClick={() => void forget().then(() => router.replace("/hospital"))}
+          className="text-btn switch-organisation"
+          onClick={() =>
+            void forget().then(() => router.replace("/organisation"))
+          }
         >
-          <ArrowLeft size={16} /> Switch hospital
+          <ArrowLeft size={16} /> Switch organisation
         </button>
         <div className="login-form">
           <span className="large-icon">
             <ShieldCheck size={27} />
           </span>
           <p className="eyebrow">WELCOME BACK</p>
-          <h1>Sign in to your hospital</h1>
+          <h1>Sign in to your organisation</h1>
           <p className="subtitle">
-            Use the credentials provided by your hospital.
+            Use the credentials provided by your organisation.
           </p>
           <form onSubmit={submit}>
             <label htmlFor="identifier">Login name or email</label>
@@ -124,18 +128,18 @@ export default function Login() {
             </button>
           </form>
           <p className="help-text">
-            Need help signing in? Contact your hospital’s care team.
-            {hospital.support_phone && (
-              <a href={`tel:${hospital.support_phone}`}>
-                {hospital.support_phone}
+            Need help signing in? Contact your organisation’s care team.
+            {organisation.support_phone && (
+              <a href={`tel:${organisation.support_phone}`}>
+                {organisation.support_phone}
               </a>
             )}
           </p>
           <div className="remember-note">
             <ShieldCheck size={18} />
             <span>
-              Only your hospital is remembered. Your sign-in details and patient
-              reports are never saved on this device.
+              Only your organisation is remembered. Your sign-in details and
+              patient reports are never saved on this device.
             </span>
           </div>
         </div>

@@ -79,7 +79,7 @@ export default function Dashboard() {
             <br />
             The right next step.
           </h2>
-          <p>Your hospital’s patient safety workspace.</p>
+          <p>Your organisation’s patient safety workspace.</p>
         </div>
         <div className="banner-glyph" aria-hidden="true">
           <Activity size={72} />
@@ -141,7 +141,7 @@ export default function Dashboard() {
           <div>
             <h2>Patient reports</h2>
             <p>
-              {total} cases in this hospital • live updates every 30 seconds
+              {total} cases in this organisation • live updates every 30 seconds
             </p>
           </div>
           <button
@@ -198,7 +198,8 @@ export default function Dashboard() {
                 <tr>
                   {[
                     "Participant / case",
-                    "Trial",
+                    "Study",
+                    "Research site",
                     "Priority",
                     "Status",
                     "Received",
@@ -219,6 +220,7 @@ export default function Dashboard() {
                       </Link>
                     </td>
                     <td>{c.clinops_trials?.name}</td>
+                    <td>{c.clinops_sites?.name}</td>
                     <td>
                       <Badge value={c.severity || "Unassessed"} />
                     </td>

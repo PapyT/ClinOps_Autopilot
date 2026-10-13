@@ -7,7 +7,8 @@ import {
   Credentials,
   Member,
   Participant,
-  Trial,
+  Study,
+  ResearchSite,
   errorMessage,
   post,
   request,
@@ -18,7 +19,11 @@ export function AccountManager({ team = false }: { team?: boolean }) {
   const { member } = useAuth();
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
-  const [trials, setTrials] = useState<Trial[]>([]);
+  const [studies, setStudies] = useState<Study[]>([]);
+  const [sites, setSites] = useState<ResearchSite[]>([]);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [scope, setScope] = useState("site");
+  const [scopeSites, setScopeSites] = useState<string[]>([]);
   const [show, setShow] = useState(false);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,6 +35,9 @@ export function AccountManager({ team = false }: { team?: boolean }) {
     email: "",
     phone: "",
     trial_id: "",
+    site_id: "",
+    access_scope: "site",
+    site_ids: [] as string[],
     language: "English",
     telegram_id: "",
     role: team ? "staff" : "participant",
@@ -38,14 +46,16 @@ export function AccountManager({ team = false }: { team?: boolean }) {
     if (!member || member.role === "participant" || member.must_change_password)
       return;
     try {
-      const [p, m, t] = await Promise.all([
+      const [p, m, t, s] = await Promise.all([
         request<{ data: Participant[] }>("/participants"),
         request<{ data: Member[] }>("/members"),
-        request<{ data: Trial[] }>("/trials"),
+        request<{ data: Study[] }>("/studies"),
+        request<{ data: ResearchSite[] }>("/sites"),
       ]);
       setParticipants(p.data);
       setMembers(m.data);
-      setTrials(t.data);
+      setStudies(t.data);
+      setSites(s.data);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -70,6 +80,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
         telegram_id: form.telegram_id || null,
         phone: form.phone || null,
         trial_id: team ? null : form.trial_id || null,
+        site_id: team ? null : form.site_id || null,
       });
       setCredentials(c);
       setShow(false);
@@ -79,6 +90,9 @@ export function AccountManager({ team = false }: { team?: boolean }) {
         email: "",
         phone: "",
         trial_id: "",
+        site_id: "",
+        access_scope: "site",
+        site_ids: [] as string[],
         language: "English",
         telegram_id: "",
         role: team ? "staff" : "participant",
@@ -116,10 +130,10 @@ export function AccountManager({ team = false }: { team?: boolean }) {
     : participants;
   return (
     <Shell
-      title={team ? "Your hospital team" : "Trial participants"}
+      title={team ? "Your organisation team" : "Study participants"}
       description={
         team
-          ? "Give each team member the right access to your hospital."
+          ? "Give each team member the right access to your organisation."
           : "Enrol participants and give them a direct connection to their care team."
       }
     >
@@ -145,8 +159,8 @@ export function AccountManager({ team = false }: { team?: boolean }) {
           }
           description={
             team
-              ? "Create hospital staff accounts with dedicated access."
-              : "Create a trial, then enrol a participant. Login credentials are generated securely."
+              ? "Create organisation staff accounts with dedicated access."
+              : "Create a study, then enrol a participant. Login credentials are generated securely."
           }
         />
       ) : (
@@ -156,7 +170,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
               <tr>
                 <th>Name</th>
                 <th>Login name</th>
-                <th>{team ? "Role" : "Trial"}</th>
+                <th>{team ? "Role" : "Study"}</th>
                 <th>Status</th>
                 <th>Access</th>
               </tr>
@@ -173,6 +187,18 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                         <td>{m.login_name}</td>
                         <td>
                           <Badge value={m.role} />
+                          <small>
+                            {m.role === "admin" ||
+                            m.access_scope === "organisation"
+                              ? "Organisation oversight"
+                              : (m.site_ids || [])
+                                  .map(
+                                    (id) =>
+                                      sites.find((s) => s.id === id)?.name,
+                                  )
+                                  .filter(Boolean)
+                                  .join(", ") || "No assigned sites"}
+                          </small>
                         </td>
                         <td>
                           <Badge value={m.active ? "Active" : "Inactive"} />
@@ -186,6 +212,20 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                             >
                               <KeyRound size={14} /> Reset password
                             </button>
+                            {m.role === "staff" && (
+                              <button
+                                disabled={busy}
+                                className="text-btn"
+                                onClick={() => {
+                                  setEditing(m);
+                                  setScope(m.access_scope);
+                                  setScopeSites(m.site_ids || []);
+                                  setError("");
+                                }}
+                              >
+                                Edit site access
+                              </button>
+                            )}
                             {m.id !== member?.id && m.active && (
                               <button
                                 disabled={busy}
@@ -206,7 +246,10 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                         <small>{p.participant_code}</small>
                       </td>
                       <td>{p.clinops_memberships?.login_name}</td>
-                      <td>{p.clinops_trials?.name}</td>
+                      <td>
+                        {p.clinops_trials?.name}
+                        <small>{p.clinops_sites?.name}</small>
+                      </td>
                       <td>
                         <Badge
                           value={
@@ -241,12 +284,12 @@ export function AccountManager({ team = false }: { team?: boolean }) {
           onClose={() => setShow(false)}
         >
           <form onSubmit={create}>
-            {!team && !trials.some((t) => t.active) && (
+            {!team && !studies.some((t) => t.active) && (
               <div className="remember-note">
                 <p>
-                  Create an active trial before enrolling a participant.{" "}
-                  <Link className="text-link" href="/trials">
-                    Go to trials →
+                  Create an active study before enrolling a participant.{" "}
+                  <Link className="text-link" href="/studies">
+                    Go to studies →
                   </Link>
                 </p>
               </div>
@@ -301,26 +344,55 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                     onChange={(e) => setForm({ ...form, role: e.target.value })}
                   >
                     <option value="staff">Care team staff</option>
-                    <option value="admin">Hospital administrator</option>
+                    <option value="admin">Organisation administrator</option>
                   </select>
                 </label>
               ) : (
                 <>
                   <label>
-                    Trial
+                    Study
                     <select
                       required
                       value={form.trial_id}
                       onChange={(e) =>
-                        setForm({ ...form, trial_id: e.target.value })
+                        setForm({
+                          ...form,
+                          trial_id: e.target.value,
+                          site_id: "",
+                        })
                       }
                     >
-                      <option value="">Choose a trial</option>
-                      {trials
+                      <option value="">Choose a study</option>
+                      {studies
                         .filter((t) => t.active)
                         .map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Research site
+                    <select
+                      required
+                      value={form.site_id}
+                      onChange={(e) =>
+                        setForm({ ...form, site_id: e.target.value })
+                      }
+                    >
+                      <option value="">Choose the enrolment site</option>
+                      {sites
+                        .filter(
+                          (s) =>
+                            s.active &&
+                            studies
+                              .find((t) => t.id === form.trial_id)
+                              ?.site_ids.includes(s.id),
+                        )
+                        .map((s) => (
+                          <option value={s.id} key={s.id}>
+                            {s.name}
                           </option>
                         ))}
                     </select>
@@ -347,6 +419,49 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                 </>
               )}
             </div>
+            {team && form.role === "staff" && (
+              <fieldset className="site-choice">
+                <legend>Staff responsibilities</legend>
+                <label>
+                  Access scope
+                  <select
+                    value={form.access_scope}
+                    onChange={(e) =>
+                      setForm({ ...form, access_scope: e.target.value })
+                    }
+                  >
+                    <option value="site">Assigned research sites</option>
+                    <option value="organisation">
+                      Organisation oversight · all sites
+                    </option>
+                  </select>
+                </label>
+                {form.access_scope === "site" &&
+                  sites
+                    .filter((s) => s.active)
+                    .map((s) => (
+                      <label className="check-label" key={s.id}>
+                        <input
+                          type="checkbox"
+                          checked={form.site_ids.includes(s.id)}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              site_ids: e.target.checked
+                                ? [...form.site_ids, s.id]
+                                : form.site_ids.filter((id) => id !== s.id),
+                            })
+                          }
+                        />
+                        {s.name}
+                      </label>
+                    ))}
+                <p className="field-hint">
+                  Site staff can access only their assigned sites. Oversight
+                  staff can review reports across this organisation.
+                </p>
+              </fieldset>
+            )}
             <div className="remember-note">
               <ShieldCheck size={18} />
               <span>
@@ -357,9 +472,73 @@ export function AccountManager({ team = false }: { team?: boolean }) {
             <ErrorBox message={error} />
             <button
               className="btn btn-primary btn-full"
-              disabled={busy || (!team && !trials.some((t) => t.active))}
+              disabled={busy || (!team && !studies.some((t) => t.active))}
             >
               {busy ? "Creating account…" : "Create account & credentials"}
+            </button>
+          </form>
+        </Modal>
+      )}
+      {editing && (
+        <Modal
+          title={`Site access · ${editing.full_name}`}
+          onClose={() => setEditing(null)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await post(`/members/${editing.id}/scope`, {
+                  access_scope: scope,
+                  site_ids: scopeSites,
+                });
+                setEditing(null);
+                await load();
+              } catch (e) {
+                setError(errorMessage(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              Access scope
+              <select value={scope} onChange={(e) => setScope(e.target.value)}>
+                <option value="site">Assigned research sites</option>
+                <option value="organisation">
+                  Organisation oversight · all sites
+                </option>
+              </select>
+            </label>
+            {scope === "site" &&
+              sites
+                .filter((s) => s.active)
+                .map((s) => (
+                  <label className="check-label" key={s.id}>
+                    <input
+                      type="checkbox"
+                      checked={scopeSites.includes(s.id)}
+                      onChange={(e) =>
+                        setScopeSites(
+                          e.target.checked
+                            ? [...scopeSites, s.id]
+                            : scopeSites.filter((id) => id !== s.id),
+                        )
+                      }
+                    />
+                    {s.name}
+                  </label>
+                ))}
+            <p className="field-hint">
+              Changing access requires this staff member to sign in again.
+            </p>
+            <ErrorBox message={error} />
+            <button
+              className="btn btn-primary"
+              disabled={busy || (scope === "site" && !scopeSites.length)}
+            >
+              Save access
             </button>
           </form>
         </Modal>
@@ -378,7 +557,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
           </p>
           <div className="credentials">
             <label>
-              Hospital code<strong>{credentials.hospital_code}</strong>
+              Organisation code<strong>{credentials.organisation_code}</strong>
             </label>
             <label>
               Login name<strong>{credentials.login_name}</strong>
@@ -393,7 +572,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
             onClick={() =>
               void navigator.clipboard
                 .writeText(
-                  `Hospital code: ${credentials.hospital_code}\nLogin name: ${credentials.login_name}\nTemporary password: ${credentials.temporary_password}`,
+                  `Organisation code: ${credentials.organisation_code}\nLogin name: ${credentials.login_name}\nTemporary password: ${credentials.temporary_password}`,
                 )
                 .then(() => setCopied(true))
                 .catch(() =>

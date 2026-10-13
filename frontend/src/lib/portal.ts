@@ -17,8 +17,8 @@ export const supabase = createClient(
   },
 );
 export const BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
-export const HOSPITAL_KEY = "clinops.hospital.v2";
-export interface Hospital {
+export const ORGANISATION_KEY = "clinops.organisation.v3";
+export interface Organisation {
   id: string;
   name: string;
   entry_code: string;
@@ -26,6 +26,7 @@ export interface Hospital {
   support_phone: string;
   support_email: string;
   emergency_message: string;
+  organisation_type: string;
 }
 export interface Member {
   id: string;
@@ -34,23 +35,30 @@ export interface Member {
   login_name: string;
   active: boolean;
   must_change_password: boolean;
+  access_scope: "organisation" | "site";
+  site_ids?: string[];
 }
 export interface Participant {
   id: string;
   membership_id: string;
   participant_code: string;
   trial_id: string;
+  site_id: string;
   language: string;
   email?: string;
   phone?: string;
   clinops_memberships?: Member;
   clinops_trials?: { name: string };
+  clinops_sites?: { name: string; site_code: string };
 }
-export interface Trial {
+export interface Study {
   id: string;
   name: string;
   drug_name: string;
   protocol_reference: string;
+  sponsor_name: string;
+  cro_name: string;
+  site_ids: string[];
   active: boolean;
 }
 export interface Case {
@@ -76,6 +84,7 @@ export interface Case {
   trial_id?: string;
   clinops_participants?: { participant_code: string };
   clinops_trials?: { name: string };
+  clinops_sites?: { name: string; site_code: string };
 }
 export interface Assessment {
   symptoms: string[];
@@ -113,6 +122,7 @@ export interface Audit {
   details: Record<string, unknown>;
 }
 export interface Detail {
+  site?: ResearchSite;
   case: Case;
   messages: Message[];
   audit: Audit[];
@@ -133,7 +143,7 @@ export interface Delivery {
 export interface Credentials {
   login_name: string;
   temporary_password: string;
-  hospital_code: string;
+  organisation_code: string;
 }
 export interface Integration {
   id: string;
@@ -143,6 +153,7 @@ export interface Integration {
   enabled: boolean;
   configured: boolean;
   account_identifier: string;
+  site_id?: string | null;
   adapter: string;
   public_address: string;
   missing?: string[];
@@ -199,11 +210,11 @@ export class ApiError extends Error {
 export async function request<T>(
   path: string,
   options: RequestInit = {},
-  hospitalId?: string,
+  organisationId?: string,
 ): Promise<T> {
   if (!configured)
     throw new ApiError(
-      "The hospital platform is not configured. Contact the platform administrator.",
+      "The organisation platform is not configured. Contact the platform administrator.",
       503,
     );
   const {
@@ -211,13 +222,17 @@ export async function request<T>(
   } = await supabase.auth.getSession();
   let remembered: { id?: string } = {};
   try {
-    remembered = JSON.parse(localStorage.getItem(HOSPITAL_KEY) || "{}");
+    remembered = JSON.parse(
+      localStorage.getItem(ORGANISATION_KEY) ||
+        localStorage.getItem("clinops.hospital.v2") ||
+        "{}",
+    );
   } catch {}
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
   if (session) headers.set("Authorization", `Bearer ${session.access_token}`);
-  if (hospitalId || remembered.id)
-    headers.set("X-Hospital-Id", hospitalId || remembered.id!);
+  if (organisationId || remembered.id)
+    headers.set("X-Organisation-Id", organisationId || remembered.id!);
   const response = await fetch(`${BASE}/api/v2${path}`, {
     ...options,
     headers,
@@ -281,4 +296,15 @@ export function stateLabel(value: string) {
       } as Record<string, string>
     )[value] || value.replaceAll("_", " ")
   );
+}
+
+export interface ResearchSite {
+  id: string;
+  name: string;
+  site_code: string;
+  city: string;
+  support_phone: string;
+  support_email: string;
+  active: boolean;
+  is_primary: boolean;
 }

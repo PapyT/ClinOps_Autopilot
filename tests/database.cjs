@@ -20,7 +20,9 @@ async function main() {
   );
   for (const file of fs
     .readdirSync(path.join(__dirname, "../supabase/migrations"))
-    .filter((f) => f.endsWith(".sql"))
+    .filter(
+      (f) => f.endsWith(".sql") && !f.endsWith("organisation_study_sites.sql"),
+    )
     .sort()) {
     await db.exec(
       fs.readFileSync(
@@ -81,7 +83,67 @@ async function main() {
       )
     ).rows[0].result;
   }
+  const legacyUser = id(51),
+    legacyMember = id(52);
+  await db.query(`insert into auth.users values($1)`, [legacyUser]);
+  await db.query(
+    `insert into clinops_memberships(id,hospital_id,user_id,role,full_name,login_name,must_change_password) values($1,$2,$3,'staff','Legacy site staff','legacy.staff',false)`,
+    [legacyMember, h1, legacyUser],
+  );
   const a = await submit(h1, p1, m1, null, "I have a headache", "a");
+  const orgMigration = fs
+    .readdirSync(path.join(__dirname, "../supabase/migrations"))
+    .find((f) => f.endsWith("organisation_study_sites.sql"));
+  await db.exec(
+    fs.readFileSync(
+      path.join(__dirname, "../supabase/migrations", orgMigration),
+      "utf8",
+    ),
+  );
+  const primarySite = (
+    await db.query(
+      `select id from clinops_sites where hospital_id=$1 and is_primary`,
+      [h1],
+    )
+  ).rows[0].id;
+  assert.equal(
+    (
+      await db.query(`select site_id from clinops_cases where id=$1`, [
+        a.case_id,
+      ])
+    ).rows[0].site_id,
+    primarySite,
+  );
+  assert.equal(
+    (
+      await db.query(`select site_id from clinops_participants where id=$1`, [
+        p1,
+      ])
+    ).rows[0].site_id,
+    primarySite,
+  );
+  assert.equal(
+    (
+      await db.query(
+        `select access_scope from clinops_memberships where id=$1`,
+        [ma],
+      )
+    ).rows[0].access_scope,
+    "organisation",
+  );
+  assert.equal(
+    (
+      await db.query(
+        `select site_id from clinops_site_memberships where membership_id=$1`,
+        [legacyMember],
+      )
+    ).rows[0].site_id,
+    primarySite,
+  );
+  console.log(
+    "PASS: migration preserves existing accounts, study, participant and case IDs while assigning their primary research site",
+  );
+
   const retry = await submit(h1, p1, m1, null, "I have a headache", "a");
   assert.equal(a.case_id, retry.case_id);
   assert.equal(retry.duplicate, true);
@@ -473,6 +535,165 @@ async function main() {
   await db.exec("reset role");
   console.log(
     "PASS: atomic receipts, provider deduplication, original-channel replies, verified/urgent alert rules, and private subscriptions",
+  );
+  const site2 = id(801),
+    u3 = id(802),
+    m3 = id(803),
+    p3 = id(804),
+    siteStaffUser = id(805),
+    siteStaff = id(806);
+  await db.query(
+    `insert into clinops_sites(id,hospital_id,name,site_code) values($1,$2,'Second research site','SITE-2')`,
+    [site2, h1],
+  );
+  await db.query(`insert into clinops_study_sites values($1,$2,$3)`, [
+    h1,
+    t1,
+    site2,
+  ]);
+  await db.query(`insert into auth.users values($1),($2)`, [u3, siteStaffUser]);
+  await db.query(
+    `insert into clinops_memberships(id,hospital_id,user_id,role,full_name,login_name,must_change_password) values($1,$2,$3,'participant','Site 2 participant','site2.p',false),($4,$2,$5,'staff','Site 2 staff','site2.staff',false)`,
+    [m3, h1, u3, siteStaff, siteStaffUser],
+  );
+  await db.query(
+    `select clinops_set_member_scope($1,$2,$3,'site',array[$4::uuid])`,
+    [h1, ma, siteStaff, site2],
+  );
+  await db.query(
+    `insert into clinops_participants(id,hospital_id,membership_id,trial_id,participant_code,site_id) values($1,$2,$3,$4,'SITE2-P',$5)`,
+    [p3, h1, m3, t1, site2],
+  );
+  const site2Report = await submit(
+    h1,
+    p3,
+    m3,
+    null,
+    "Second-site report",
+    "site2-report",
+  );
+  assert.equal(
+    (
+      await db.query(`select clinops_member_can_site($1,$2,$3) allowed`, [
+        h1,
+        legacyMember,
+        site2,
+      ])
+    ).rows[0].allowed,
+    false,
+  );
+  assert.equal(
+    (
+      await db.query(`select clinops_member_can_site($1,$2,$3) allowed`, [
+        h1,
+        siteStaff,
+        site2,
+      ])
+    ).rows[0].allowed,
+    true,
+  );
+  await assert.rejects(
+    () =>
+      submit(h1, p3, legacyMember, null, "not authorised", "bad-site-submit"),
+    /Invalid membership site/,
+  );
+  await assert.rejects(
+    () =>
+      db.query(`select clinops_transition($1,$2,$3,1,'IN_REVIEW','{}','')`, [
+        h1,
+        site2Report.case_id,
+        legacyMember,
+      ]),
+    /Invalid membership site/,
+  );
+  await assert.rejects(
+    () =>
+      db.query(`select clinops_save_reply($1,$2,$3,1,'not authorised')`, [
+        h1,
+        site2Report.case_id,
+        legacyMember,
+      ]),
+    /Invalid membership site/,
+  );
+  await db.exec(
+    `set role authenticated;select set_config('request.jwt.claim.sub','${legacyUser}',false)`,
+  );
+  const siteVisible = (await db.query(`select id from clinops_cases`)).rows.map(
+    (r) => r.id,
+  );
+  assert.ok(siteVisible.includes(a.case_id));
+  assert.ok(!siteVisible.includes(site2Report.case_id));
+  assert.equal(
+    (
+      await db.query(
+        `select count(*)::int n from clinops_messages where case_id=$1`,
+        [site2Report.case_id],
+      )
+    ).rows[0].n,
+    0,
+  );
+  await db.exec("reset role");
+  const scope = (
+    await db.query(`select clinops_scope_summary($1,$2) result`, [
+      h1,
+      siteStaff,
+    ])
+  ).rows[0].result;
+  assert.equal(scope.stats.total, 1);
+  assert.equal(scope.analytics.participants, 1);
+  await assert.rejects(
+    () =>
+      db.query(`insert into clinops_site_memberships values($1,$2,$3)`, [
+        h2,
+        legacyMember,
+        site2,
+      ]),
+    /foreign key/,
+  );
+  await assert.rejects(
+    () =>
+      db.query(`select clinops_set_member_scope($1,$2,$3,'site','{}')`, [
+        h1,
+        ma,
+        siteStaff,
+      ]),
+    /Choose staff/,
+  );
+  await db.query(
+    `insert into clinops_alert_subscriptions(hospital_id,membership_id,integration_id,destination) values($1,$2,$3,'111'),($1,$4,$3,'222')`,
+    [h1, legacyMember, tg, siteStaff],
+  );
+  await db.query(
+    `update clinops_cases set category='AE',reviewed_assessment='{}',state='APPROVED' where id=$1`,
+    [site2Report.case_id],
+  );
+  await db.query(
+    `select clinops_alert($1,$2,'Verified site report','Review case','scope-alert')`,
+    [h1, site2Report.case_id],
+  );
+  const destinations = (
+    await db.query(
+      `select destination from clinops_outbox where dedupe_key like 'scope-alert:%'`,
+    )
+  ).rows.map((r) => r.destination);
+  assert.ok(destinations.includes("222") && destinations.includes("12345"));
+  assert.ok(!destinations.includes("111"));
+  await db.query(
+    `select clinops_set_member_scope($1,$2,$3,'organisation','{}')`,
+    [h1, ma, siteStaff],
+  );
+  assert.equal(
+    (
+      await db.query(`select clinops_member_can_site($1,$2,$3) allowed`, [
+        h1,
+        siteStaff,
+        primarySite,
+      ])
+    ).rows[0].allowed,
+    true,
+  );
+  console.log(
+    "PASS: multi-site enrolment, staff RLS, scoped analytics, cross-organisation FK isolation, site-directed alerts and oversight access",
   );
   await db.close();
   console.log("Database workflow tests passed.");

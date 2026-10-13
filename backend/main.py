@@ -12,7 +12,7 @@ from portal.integrations import router as inbound_router
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
-app = FastAPI(title="ClinOps Hospital Platform", version="3.0.0")
+app = FastAPI(title="ClinOps Organisation Platform", version="4.0.0")
 origins = [
     x.strip()
     for x in os.getenv("CLINOPS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
@@ -25,7 +25,7 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Authorization", "Content-Type", "X-Hospital-Id"],
+    allow_headers=["Authorization", "Content-Type", "X-Hospital-Id", "X-Organisation-Id"],
 )
 
 

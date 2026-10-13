@@ -9,23 +9,25 @@ import {
 } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
-  Hospital,
+  Organisation,
+  ResearchSite,
   Member,
   Participant,
-  HOSPITAL_KEY,
+  ORGANISATION_KEY,
   supabase,
   request,
   errorMessage,
 } from "./portal";
 
 interface Context {
-  hospital: Hospital | null;
+  organisation: Organisation | null;
   member: Member | null;
   participant: Participant | null;
+  site: ResearchSite | null;
   session: Session | null;
   loading: boolean;
   error: string;
-  remember: (h: Hospital) => void;
+  remember: (h: Organisation) => void;
   forget: () => Promise<void>;
   signIn: (identifier: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -33,40 +35,45 @@ interface Context {
 }
 const Auth = createContext<Context | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [hospital, setHospital] = useState<Hospital | null>(null);
+  const [organisation, setOrganisation] = useState<Organisation | null>(null);
   const [member, setMember] = useState<Member | null>(null);
   const [participant, setParticipant] = useState<Participant | null>(null);
+  const [site, setSite] = useState<ResearchSite | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const generation = useRef(0);
-  const hospitalRef = useRef<Hospital | null>(null);
-  const remember = useCallback((h: Hospital) => {
+  const organisationRef = useRef<Organisation | null>(null);
+  const remember = useCallback((h: Organisation) => {
     localStorage.setItem(
-      HOSPITAL_KEY,
+      ORGANISATION_KEY,
       JSON.stringify({ id: h.id, entry_code: h.entry_code }),
     );
-    hospitalRef.current = h;
-    setHospital(h);
+    organisationRef.current = h;
+    setOrganisation(h);
   }, []);
   const signOut = useCallback(async () => {
     generation.current++;
     setSession(null);
     setMember(null);
     setParticipant(null);
+    setSite(null);
     await supabase.auth.signOut();
   }, []);
   const refresh = useCallback(async () => {
-    if (!hospitalRef.current) return;
+    if (!organisationRef.current) return;
     const current = ++generation.current;
     const me = await request<{
-      hospital: Hospital;
+      organisation: Organisation;
       membership: Member;
       participant: Participant | null;
-    }>("/me", {}, hospitalRef.current.id);
+      site: ResearchSite | null;
+      site_ids: string[];
+    }>("/me", {}, organisationRef.current.id);
     if (generation.current !== current) return;
-    remember(me.hospital);
-    setMember(me.membership);
+    remember(me.organisation);
+    setMember({ ...me.membership, site_ids: me.site_ids });
+    setSite(me.site);
     setParticipant(me.participant);
     setError("");
   }, [remember]);
@@ -74,17 +81,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     async function load() {
       try {
-        const saved = JSON.parse(localStorage.getItem(HOSPITAL_KEY) || "null");
+        const saved = JSON.parse(
+          localStorage.getItem(ORGANISATION_KEY) ||
+            localStorage.getItem("clinops.hospital.v2") ||
+            "null",
+        );
         if (saved?.entry_code) {
-          const h = await request<Hospital>(
-            `/hospital/${encodeURIComponent(saved.entry_code)}`,
+          const h = await request<Organisation>(
+            `/organisation/${encodeURIComponent(saved.entry_code)}`,
           );
           if (!cancelled) remember(h);
         }
       } catch (e) {
         if (!cancelled) {
           setError(errorMessage(e));
-          localStorage.removeItem(HOSPITAL_KEY);
+          localStorage.removeItem(ORGANISATION_KEY);
+          localStorage.removeItem("clinops.hospital.v2");
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -132,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session, signOut]);
   async function signIn(identifier: string, password: string) {
-    if (!hospital) throw new Error("Select your hospital first");
+    if (!organisation) throw new Error("Select your organisation first");
     const tokens = await request<{
       access_token: string;
       refresh_token: string;
@@ -141,12 +153,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {
         method: "POST",
         body: JSON.stringify({
-          hospital_id: hospital.id,
+          organisation_id: organisation.id,
           identifier,
           password,
         }),
       },
-      hospital.id,
+      organisation.id,
     );
     const { error } = await supabase.auth.setSession(tokens);
     if (error) throw error;
@@ -159,17 +171,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
   async function forget() {
     await signOut();
-    localStorage.removeItem(HOSPITAL_KEY);
-    hospitalRef.current = null;
-    setHospital(null);
+    localStorage.removeItem(ORGANISATION_KEY);
+    localStorage.removeItem("clinops.hospital.v2");
+    organisationRef.current = null;
+    setOrganisation(null);
     setError("");
   }
   return (
     <Auth.Provider
       value={{
-        hospital,
+        organisation,
         member,
         participant,
+        site,
         session,
         loading,
         error,

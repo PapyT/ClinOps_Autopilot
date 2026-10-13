@@ -24,7 +24,8 @@ import { Brand, Loading } from "./ui";
 const links = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/participants", label: "Participants", icon: Users },
-  { href: "/trials", label: "Trials", icon: FlaskConical },
+  { href: "/studies", label: "Studies", icon: FlaskConical },
+  { href: "/sites", label: "Research sites", icon: Users },
   { href: "/analytics", label: "Analytics", icon: Activity },
   { href: "/clock", label: "Reporting deadlines", icon: ClipboardList },
   { href: "/letters", label: "Import a report", icon: ClipboardList },
@@ -34,12 +35,12 @@ const links = [
 const adminLinks = [
   { href: "/team", label: "Team & access", icon: ShieldCheck },
   { href: "/integrations", label: "Integrations", icon: Plug },
-  { href: "/settings", label: "Hospital settings", icon: Settings },
+  { href: "/settings", label: "Organisation settings", icon: Settings },
 ];
 export function Shell({
   children,
   title,
-  eyebrow = "HOSPITAL WORKSPACE",
+  eyebrow = "ORGANISATION WORKSPACE",
   description,
 }: {
   children: React.ReactNode;
@@ -47,7 +48,7 @@ export function Shell({
   eyebrow?: string;
   description?: string;
 }) {
-  const { session, member, hospital, loading, signOut } = useAuth();
+  const { session, member, organisation, loading, signOut } = useAuth();
   const router = useRouter();
   const path = usePathname();
   const [menu, setMenu] = useState(false);
@@ -79,7 +80,15 @@ export function Shell({
             icon: ClipboardList,
           },
         ]
-      : [...links, ...(member.role === "admin" ? adminLinks : [])];
+      : [
+          ...links.filter(
+            (l) =>
+              l.href !== "/signals" ||
+              member.role === "admin" ||
+              member.access_scope === "organisation",
+          ),
+          ...(member.role === "admin" ? adminLinks : []),
+        ];
   return (
     <div className="app-shell">
       {menu && (
@@ -100,11 +109,15 @@ export function Shell({
             <X />
           </button>
         </div>
-        <div className="hospital-mark">
-          <span className="hospital-avatar">{hospital?.name[0]}</span>
+        <div className="organisation-mark">
+          <span className="organisation-avatar">{organisation?.name[0]}</span>
           <div>
-            <strong>{hospital?.name}</strong>
-            <small>{hospital?.city || "Clinical research portal"}</small>
+            <strong>{organisation?.name}</strong>
+            <small>
+              {member.role === "staff" && member.access_scope === "site"
+                ? "Assigned research sites"
+                : organisation?.city || "Research organisation"}
+            </small>
           </div>
         </div>
         <p className="nav-label">
@@ -130,7 +143,7 @@ export function Shell({
             <p>
               Your privacy comes first.
               <br />
-              <span>Protected hospital workspace</span>
+              <span>Protected organisation workspace</span>
             </p>
           </div>
           <button
@@ -148,9 +161,9 @@ export function Shell({
               <strong>{member.full_name}</strong>
               <small>
                 {member.role === "participant"
-                  ? "Trial participant"
+                  ? "Study participant"
                   : member.role === "admin"
-                    ? "Hospital administrator"
+                    ? "Organisation administrator"
                     : "Care team"}
               </small>
             </span>
@@ -168,7 +181,7 @@ export function Shell({
             <Menu />
           </button>
           <span>
-            <span className="status-dot" /> {hospital?.name}
+            <span className="status-dot" /> {organisation?.name}
           </span>
           <div className="topbar-right">
             <ShieldCheck size={15} />

@@ -1,15 +1,15 @@
-# ClinOps Autopilot — hospital reporting platform
+# ClinOps Autopilot — organisation reporting platform
 
-A hospital-scoped clinical trial reporting workspace. Participants sign in with care-team-issued accounts and send text, voice recordings, video, images, audio, PDFs, or text files. Staff review the original report, edit assessments and replies, manage follow-ups and record reporting deadlines. Administrators manage hospital details, staff, trials and channel integrations.
+A organisation-scoped clinical trial reporting workspace. Participants sign in with care-team-issued accounts and send text, voice recordings, video, images, audio, PDFs, or text files. Staff review the original report, edit assessments and replies, manage follow-ups and record reporting deadlines. Administrators manage organisation details, staff, trials and channel integrations.
 
-The hospital entry code selects the organisation. It is not authentication. Only that selection is remembered on the device; sessions stay in memory and require sign-in after a reload. The portal also locks after inactivity or extended backgrounding. Accounts require a password change at first use.
+The organisation entry code selects the organisation. It is not authentication. Only that selection is remembered on the device; sessions stay in memory and require sign-in after a reload. The portal also locks after inactivity or extended backgrounding. Accounts require a password change at first use.
 
 ## Run locally
 
-1. Apply `db/007_hospital_platform.sql` to a **ClinOps Supabase project**, with Auth and Storage enabled. This standalone additive migration does not require the old migrations and does not move or delete legacy records.
+1. Apply `db/007_hospital_platform.sql`, `db/008_hospital_security_hardening.sql`, and subsequent `supabase/migrations/` files to a **ClinOps Supabase project**, with Auth and Storage enabled. This standalone additive migration does not require the old migrations and does not move or delete legacy records.
 2. Copy `backend/env.example` to `backend/.env` and configure server-only Supabase credentials and explicit frontend origins. Optional AI keys enable analysis; without them reports still save and require manual review.
 3. Install Python 3.12, the backend requirements, and `ffmpeg`. From `backend`, run `python main.py` and, in a separate process, `python -m portal.worker`. The worker processes durable ingress, analysis and delivery queues and deadline monitoring.
-4. From `backend`, provision each hospital: `python -m portal.bootstrap --hospital "Hospital name" --city "Lagos" --admin-name "Administrator name" --login hospital.admin`. Enter a temporary password when prompted. Give the resulting code, login and password to that administrator privately.
+4. From `backend`, provision each organisation: `python -m portal.bootstrap --organisation "Organisation name" --city "Lagos" --admin-name "Administrator name" --login organisation.admin`. Enter a temporary password when prompted. Give the resulting code, login and password to that administrator privately.
 5. Copy `frontend/env.example` to `frontend/.env.local`. Set the public Supabase URL/anon key and API URL. From `frontend`, run `npm ci` then `npm run dev`. Never put the service-role key in this file.
 6. Sign in as administrator, change the password, set emergency contact information, create trials and enrol staff/participants. The account creation screen shows assigned credentials once for private handoff.
 
@@ -22,3 +22,5 @@ See [deployment](docs/deployment.md), [integrations](docs/integrations.md) and [
 ## Multichannel reporting upgrade
 
 See [channel setup and acceptance](docs/multichannel-setup.md). Apply the additional migrations in `supabase/migrations/` after the numbered `db/` migrations. `npm run test:frontend` verifies modal focus and route boundaries.
+
+See [organisation, study and site setup](docs/organisation-model.md) for scope assignments and preserved legacy identifiers.

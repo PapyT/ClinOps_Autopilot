@@ -93,6 +93,9 @@ def test_report_success_is_atomic_and_tenant_scoped(client):
 
 def test_participant_detail_hides_internal_analysis(client, monkeypatch):
     monkeypatch.setattr(
+        api, "site_access", lambda *_: {"id": PID, "name": "Research site"}
+    )
+    monkeypatch.setattr(
         api,
         "case_access",
         lambda *_: {
@@ -100,6 +103,7 @@ def test_participant_detail_hides_internal_analysis(client, monkeypatch):
             "state": "NEW",
             "version": 1,
             "participant_id": PID,
+            "site_id": PID,
             "severity": "Severe",
             "ai_assessment": {"summary": "internal"},
         },
@@ -355,17 +359,16 @@ def test_trial_creation_uses_hospital_from_session(client):
         None,
     )
     app.dependency_overrides[security.admin] = lambda: admin_user
-    fake_db.supabase.table.return_value.insert.return_value.execute.return_value.data = [
-        {"id": CID, "name": "Study A"}
-    ]
+    fake_db.supabase.rpc.return_value.execute.return_value.data = {
+        "id": CID,
+        "name": "Study A",
+    }
     r = client.post(
         "/api/v2/trials",
         json={"name": "Study A", "drug_name": "", "protocol_reference": ""},
     )
     assert r.status_code == 201
-    assert (
-        fake_db.supabase.table.return_value.insert.call_args.args[0]["hospital_id"] == H
-    )
+    assert fake_db.supabase.rpc.call_args.args[1]["h"] == H
 
 
 def test_participant_creation_requires_active_tenant_trial(client, monkeypatch):
@@ -388,3 +391,71 @@ def test_participant_creation_requires_active_tenant_trial(client, monkeypatch):
     )
     assert r.status_code == 422
     fake_db.supabase.auth.admin.create_user.assert_not_called()
+
+
+def test_site_staff_cannot_read_another_site_case(monkeypatch):
+    site_a, site_b = str(uuid4()), str(uuid4())
+    site_user = Identity(
+        str(uuid4()),
+        {"id": MID, "role": "staff", "access_scope": "site"},
+        {"id": H},
+        None,
+        (site_a,),
+    )
+    monkeypatch.setattr(
+        security,
+        "one",
+        lambda *a, **k: {"id": CID, "participant_id": PID, "site_id": site_b},
+    )
+    with pytest.raises(HTTPException) as error:
+        security.case_access(CID, site_user)
+    assert error.value.status_code == 404
+    site_user.membership["access_scope"] = "organisation"
+    assert security.case_access(CID, site_user)["id"] == CID
+
+
+def test_site_staff_cannot_reset_outside_participant(client, monkeypatch):
+    a, b = str(uuid4()), str(uuid4())
+    staff_user = Identity(
+        str(uuid4()),
+        {"id": MID, "role": "staff", "access_scope": "site"},
+        {"id": H},
+        None,
+        (a,),
+    )
+    app.dependency_overrides[security.staff] = lambda: staff_user
+    monkeypatch.setattr(
+        api,
+        "one",
+        lambda table, **k: (
+            {"id": MID, "role": "participant", "user_id": str(uuid4())}
+            if table == "clinops_memberships"
+            else {"id": PID, "site_id": b}
+        ),
+    )
+    monkeypatch.setattr(security, "one", lambda *a, **k: {"id": PID, "site_id": b})
+    response = client.post("/api/v2/members/" + MID + "/reset-password")
+    assert response.status_code == 404
+    fake_db.supabase.auth.admin.update_user_by_id.assert_not_called()
+
+
+def test_organisation_login_accepts_existing_and_new_identifiers():
+    from portal.models import Login
+
+    assert (
+        Login(organisation_id=H, identifier="admin", password="password").hospital_id
+        == Login(hospital_id=H, identifier="admin", password="password").hospital_id
+    )
+    assert (
+        Account(
+            full_name="Test participant", login_name="test", study_id=CID, site_id=PID
+        ).trial_id
+        is not None
+    )
+
+
+def test_conflicting_organisation_headers_are_rejected(client):
+    response = client.get(
+        "/api/v2/me", headers={"X-Organisation-Id": H, "X-Hospital-Id": str(uuid4())}
+    )
+    assert response.status_code == 400
