@@ -12,10 +12,11 @@ const dom = new JSDOM(
 global.window = dom.window;
 global.document = dom.window.document;
 global.HTMLElement = dom.window.HTMLElement;
+global.localStorage = dom.window.localStorage;
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const React = appRequire("react");
 const { createRoot } = appRequire("react-dom/client");
-function load(file) {
+function load(file, mocks = {}) {
   const output = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
@@ -26,11 +27,13 @@ function load(file) {
   const module = { exports: {} };
   new Function("require", "module", "exports", output)(
     (name) =>
-      name === "@/lib/portal"
-        ? {}
-        : name === "next/image"
-          ? () => null
-          : appRequire(name),
+      Object.hasOwn(mocks, name)
+        ? mocks[name]
+        : name === "@/lib/portal"
+          ? {}
+          : name === "next/image"
+            ? () => null
+            : appRequire(name),
     module,
     module.exports,
   );
@@ -90,9 +93,162 @@ async function main() {
   console.log(
     "PASS: participant/staff route boundaries, modal typing focus, Escape and focus restoration",
   );
+  await authChecks();
   dom.window.close();
 }
 main().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
+
+async function authChecks() {
+  const helpers = load("frontend/src/lib/session.ts");
+  const { idleExpired, recordActivity, ACTIVITY_KEY, IDLE_MS } = helpers;
+  let now = 10000000;
+  const originalNow = Date.now;
+  Date.now = () => now;
+  let persisted = null;
+  let listener = () => {};
+  let meGate = null;
+  let loginCalls = 0;
+  const organisation = { id: "org", entry_code: "CODE", name: "Research" };
+  const signed = { access_token: "fake", user: { id: "user" } };
+  const client = {
+    auth: {
+      onAuthStateChange: (fn) => {
+        listener = fn;
+        return { data: { subscription: { unsubscribe() {} } } };
+      },
+      getSession: async () => ({ data: { session: persisted }, error: null }),
+      setSession: async () => {
+        persisted = signed;
+        listener("SIGNED_IN", signed);
+        return { data: { session: signed }, error: null };
+      },
+      signOut: async () => {
+        persisted = null;
+        listener("SIGNED_OUT", null);
+      },
+    },
+  };
+  const portal = {
+    ORGANISATION_KEY: "organisation-test",
+    supabase: client,
+    errorMessage: (e) => e.message,
+    request: async (path) => {
+      if (path.startsWith("/organisation/")) return organisation;
+      if (path === "/login") {
+        loginCalls++;
+        return { access_token: "fake", refresh_token: "fake" };
+      }
+      if (path === "/me") {
+        if (meGate) await meGate;
+        return {
+          organisation,
+          membership: { id: "member", role: "staff" },
+          participant: null,
+          site: null,
+          site_ids: [],
+        };
+      }
+      throw new Error(path);
+    },
+  };
+  const { AuthProvider, useAuth } = load("frontend/src/lib/auth.tsx", {
+    "./portal": portal,
+    "./session": helpers,
+  });
+  let ctx;
+  function Probe() {
+    ctx = useAuth();
+    return null;
+  }
+  let root;
+  async function mount() {
+    root = createRoot(document.getElementById("root"));
+    await React.act(async () =>
+      root.render(
+        React.createElement(AuthProvider, null, React.createElement(Probe)),
+      ),
+    );
+  }
+  try {
+    localStorage.setItem(portal.ORGANISATION_KEY, JSON.stringify(organisation));
+    await mount();
+    assert.equal(ctx.loading, false);
+    assert.equal(ctx.session, null);
+    let release;
+    meGate = new Promise((r) => (release = r));
+    let login;
+    await React.act(async () => {
+      login = ctx.signIn("staff", "password");
+    });
+    assert.equal(
+      ctx.loading,
+      true,
+      "Routes must wait until profile and session are ready",
+    );
+    assert.equal(ctx.member, null);
+    await React.act(async () => {
+      release();
+      await login;
+    });
+    meGate = null;
+    assert.equal(loginCalls, 1, "One submission signs the user in");
+    assert.equal(ctx.loading, false);
+    assert.equal(ctx.session.user.id, "user");
+    assert.equal(ctx.member.role, "staff");
+    const activity = window.sessionStorage.getItem(ACTIVITY_KEY);
+    await React.act(async () => root.unmount());
+    now += 4 * 60 * 1000;
+    await mount();
+    assert.equal(ctx.member.role, "staff", "Reload restores the role profile");
+    assert.equal(ctx.session.user.id, "user", "Reload restores the session");
+    assert.equal(
+      window.sessionStorage.getItem(ACTIVITY_KEY),
+      activity,
+      "Reload must not extend idle deadline",
+    );
+    now += 2 * 60 * 1000;
+    await React.act(async () =>
+      listener("TOKEN_REFRESHED", { ...signed, access_token: "new" }),
+    );
+    assert.equal(
+      window.sessionStorage.getItem(ACTIVITY_KEY),
+      activity,
+      "Token refresh is not user activity",
+    );
+    await React.act(async () =>
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a" })),
+    );
+    assert.equal(idleExpired(), false);
+    now += IDLE_MS;
+    await React.act(async () =>
+      window.dispatchEvent(new window.Event("focus")),
+    );
+    assert.equal(ctx.session, null, "Returning after idle timeout signs out");
+    assert.equal(ctx.member, null);
+    assert.equal(window.sessionStorage.getItem(ACTIVITY_KEY), null);
+    await React.act(async () => root.unmount());
+    // An expired saved session must be discarded before protected content is ready.
+    persisted = signed;
+    recordActivity(now - IDLE_MS);
+    await mount();
+    assert.equal(ctx.session, null);
+    assert.equal(ctx.member, null);
+    assert.equal(persisted, null);
+    helpers.tabStorage.setItem("token-test", "fake-token");
+    assert.equal(helpers.tabStorage.getItem("token-test"), "fake-token");
+    assert.equal(
+      localStorage.getItem("token-test"),
+      null,
+      "Tokens must not use localStorage",
+    );
+    console.log(
+      "PASS: single-submit login readiness, reload restoration, persistent idle deadline, token refresh, activity and expired-session logout",
+    );
+  } finally {
+    await React.act(async () => root.unmount());
+    Date.now = originalNow;
+  }
+}
