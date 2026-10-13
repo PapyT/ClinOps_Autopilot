@@ -3085,6 +3085,10 @@ body {
   background: #92ceb0;
   color: #10291e;
 }
+[data-theme="dark"] .btn-primary:is(:hover, :focus-visible):not(:disabled) {
+  background: #ade0c5;
+  color: #10291e;
+}
 [data-theme="dark"] .panel,
 [data-theme="dark"] .modal,
 [data-theme="dark"] .sidebar,
@@ -3133,6 +3137,11 @@ body {
   color: var(--ink);
   border-color: var(--line);
   background: transparent;
+}
+[data-theme="dark"] .btn-outline:is(:hover, :focus-visible):not(:disabled) {
+  background: #243e31;
+  color: var(--ink);
+  border-color: #83c9ab;
 }
 [data-theme="dark"] .brand {
   color: var(--ink);
@@ -3309,6 +3318,12 @@ body {
 [data-theme="dark"] .text-link,
 [data-theme="dark"] .text-btn:hover {
   color: var(--mint);
+}
+[data-theme="dark"] .report-tools button:is(:hover, :focus-visible):not(:disabled),
+[data-theme="dark"] .file-button:is(:hover, :focus-visible):not(:disabled) {
+  background: #243e31;
+  color: var(--ink);
+  border-color: #83c9ab;
 }
 .check-label {
   display: flex;
