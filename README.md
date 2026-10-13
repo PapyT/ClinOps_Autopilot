@@ -2,7 +2,7 @@
 
 A organisation-scoped clinical trial reporting workspace. Participants sign in with care-team-issued accounts and send text, voice recordings, video, images, audio, PDFs, or text files. Staff review the original report, edit assessments and replies, manage follow-ups and record reporting deadlines. Administrators manage organisation details, staff, trials and channel integrations.
 
-The organisation entry code selects the organisation. It is not authentication. Only that selection is remembered on the device; sessions stay in memory and require sign-in after a reload. The portal also locks after inactivity or extended backgrounding. Accounts require a password change at first use.
+The organisation entry code selects the organisation. It is not authentication. That selection is remembered on the device. Sessions use tab-scoped sessionStorage to survive reloads, and the portal signs out after 15 minutes of inactivity. The activity deadline survives reloads and is checked when returning to a background tab; token refresh does not reset it. Accounts require a password change at first use.
 
 ## Run locally
 

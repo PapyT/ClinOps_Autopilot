@@ -22,7 +22,7 @@ export default function Login() {
   const [error, setError] = useState("");
   useEffect(() => {
     if (!loading && !organisation) router.replace("/organisation");
-    if (member)
+    if (!loading && member)
       router.replace(
         member.must_change_password
           ? "/change-password"
@@ -33,6 +33,7 @@ export default function Login() {
   }, [organisation, loading, member, router]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -138,8 +139,9 @@ export default function Login() {
           <div className="remember-note">
             <ShieldCheck size={18} />
             <span>
-              Only your organisation is remembered. Your sign-in details and
-              patient reports are never saved on this device.
+              Your session stays active across page refreshes in this tab and
+              ends after 15 minutes of inactivity. Your password and patient
+              reports are never saved in browser storage.
             </span>
           </div>
         </div>

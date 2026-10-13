@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { tabStorage, SESSION_KEY } from "./session";
 
 export const configured = Boolean(
   process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -10,7 +11,9 @@ export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "unconfigured",
   {
     auth: {
-      persistSession: false,
+      persistSession: true,
+      storage: tabStorage,
+      storageKey: SESSION_KEY,
       autoRefreshToken: true,
       detectSessionInUrl: false,
     },
