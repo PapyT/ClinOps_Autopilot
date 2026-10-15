@@ -24,3 +24,12 @@ See [deployment](docs/deployment.md), [integrations](docs/integrations.md) and [
 See [channel setup and acceptance](docs/multichannel-setup.md). Apply the additional migrations in `supabase/migrations/` after the numbered `db/` migrations. `npm run test:frontend` verifies modal focus and route boundaries.
 
 See [organisation, study and site setup](docs/organisation-model.md) for scope assignments and preserved legacy identifiers.
+
+
+## AI provider setup
+
+Text analysis supports Groq and Mistral. For Groq, set `GROQ_API_KEY` and `CLINOPS_AI_PROVIDER=groq` in the worker environment. The default Groq model is `openai/gpt-oss-20b`; override it with `CLINOPS_GROQ_MODEL`. Audio transcription also uses `GROQ_API_KEY`. Image and video-frame reading still require Mistral vision access; this change does not replace that integration.
+
+`CLINOPS_AI_PROVIDER=auto` prefers Groq if its key is configured, otherwise Mistral. Explicit selection does not fall back to another provider when a request fails. Missing keys preserve reports for manual review; provider errors use the existing durable retry queue. AI suggestions and reply drafts still require human review. Test with fictional reports before using a provider for participant data.
+
+On Windows, download current main, keep your credentials in the same PowerShell session, run `powershell -ExecutionPolicy Bypass -File .\start-worker.ps1 -AiProvider groq`. The launcher privately prompts for a Groq key if it is not already set. Restarting recreates the container with the selected settings. Run `docker exec CONTAINER_ID python -m portal.check_ai` from another terminal for a synthetic analysis test. It prints no keys or report contents. Retry failed analysis jobs in Operations after the test passes.

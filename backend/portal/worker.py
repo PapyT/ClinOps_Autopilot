@@ -33,37 +33,69 @@ seriousness_criteria (list: death|life_threatening|hospitalisation|disability|co
 expectedness (Unknown|Expected|Unexpected), summary (string), uncertainties (list), emotional_distress (boolean), medicine_mentions (list), response_draft (string: a short empathetic acknowledgement and clarifying questions for staff approval; do not promise safety or classify symptoms as harmless; no treatment advice)."""
 
 
+def text_ai_config():
+    provider = os.getenv("CLINOPS_AI_PROVIDER", "auto").strip().lower()
+    if provider == "auto":
+        provider = "groq" if os.getenv("GROQ_API_KEY", "").strip() else "mistral"
+    if provider not in ("groq", "mistral"):
+        raise ValueError("CLINOPS_AI_PROVIDER must be auto, groq or mistral")
+    if provider == "groq":
+        return (
+            provider,
+            os.getenv("GROQ_API_KEY", "").strip(),
+            os.getenv("CLINOPS_GROQ_MODEL", "openai/gpt-oss-20b"),
+            "https://api.groq.com/openai/v1/chat/completions",
+        )
+    return (
+        provider,
+        os.getenv("MISTRAL_API_KEY", "").strip(),
+        os.getenv("CLINOPS_TEXT_MODEL", "mistral-small-latest"),
+        "https://api.mistral.ai/v1/chat/completions",
+    )
+
+
 def ai_text(text, trial):
-    key = os.getenv("MISTRAL_API_KEY")
+    provider, key, model, endpoint = text_ai_config()
     if not key:
         return Assessment(
             summary="AI is unavailable. Review the original report and attachments.",
             response_draft="Thank you for sharing this update. Your study team will review your report. Please tell us when the symptoms started and whether they are getting worse. For urgent medical help, do not wait for a reply.",
             uncertainties=["Manual assessment required"],
         )
+    payload = {
+        "model": model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {"trial": trial["name"], "report": text}, ensure_ascii=False
+                ),
+            },
+        ],
+    }
+    if provider == "groq":
+        payload["max_completion_tokens"] = 2048
+        if model.startswith("openai/gpt-oss-"):
+            payload["reasoning_effort"] = "low"
+    else:
+        payload["max_tokens"] = 1600
+    # A provider error remains a retryable queue failure. Never silently send
+    # participant content to another provider or treat a refusal as an assessment.
     with httpx.Client(timeout=90) as client:
         r = client.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={"Authorization": "Bearer " + key},
-            json={
-                "model": os.getenv("CLINOPS_TEXT_MODEL", "mistral-large-latest"),
-                "temperature": 0,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": SYSTEM},
-                    {
-                        "role": "user",
-                        "content": json.dumps(
-                            {"trial": trial["name"], "report": text}, ensure_ascii=False
-                        ),
-                    },
-                ],
-            },
+            endpoint, headers={"Authorization": "Bearer " + key}, json=payload
         )
         r.raise_for_status()
-        return Assessment.model_validate_json(
-            r.json()["choices"][0]["message"]["content"]
-        )
+        choice = r.json()["choices"][0]
+        if choice.get("finish_reason", "stop") != "stop":
+            raise ValueError("AI assessment was incomplete or refused")
+        content = choice["message"].get("content")
+        if not content or choice["message"].get("refusal"):
+            raise ValueError("AI did not return an assessment")
+        return Assessment.model_validate_json(content)
 
 
 def transcribe(data, name):

@@ -1,4 +1,7 @@
-param([Alias("SetupHospital")][switch]$SetupOrganisation)
+param(
+    [Alias("SetupHospital")][switch]$SetupOrganisation,
+    [ValidateSet("auto", "groq", "mistral")][string]$AiProvider = "auto"
+)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -10,6 +13,8 @@ docker compose version *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Docker Compose is required. Update Docker Desktop.' }
 
 $previousKey = $env:SUPABASE_SERVICE_ROLE_KEY
+$previousGroqKey = $env:GROQ_API_KEY
+$previousProvider = $env:CLINOPS_AI_PROVIDER
 $code = 0
 try {
     if (-not $previousKey) {
@@ -19,6 +24,14 @@ try {
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
     }
     if ([string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) { throw 'The server key is required.' }
+    if ($AiProvider -ne 'auto') { $env:CLINOPS_AI_PROVIDER = $AiProvider }
+    if (-not $SetupOrganisation -and $env:CLINOPS_AI_PROVIDER -eq 'groq' -and [string]::IsNullOrWhiteSpace($env:GROQ_API_KEY)) {
+        $secret = Read-Host 'Paste the Groq API key (hidden)' -AsSecureString
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+        try { $env:GROQ_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer).Trim() }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
+        if ([string]::IsNullOrWhiteSpace($env:GROQ_API_KEY)) { throw 'A Groq API key is required for Groq analysis.' }
+    }
     # Forward locally configured hospital credentials without exposing their values in command arguments.
     $channelArgs = @()
     Get-ChildItem Env: | Where-Object { $_.Name -match '^CLINOPS_[A-F0-9]{32}_' } | ForEach-Object {
@@ -40,5 +53,8 @@ try {
     $code = $LASTEXITCODE
 } finally {
     $env:SUPABASE_SERVICE_ROLE_KEY = $previousKey
+    $env:GROQ_API_KEY = $previousGroqKey
+    $env:CLINOPS_AI_PROVIDER = $previousProvider
 }
 if ($code -ne 0) { throw "Worker command exited with code $code. Check the error above." }
+
