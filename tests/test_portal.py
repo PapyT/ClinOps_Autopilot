@@ -459,3 +459,132 @@ def test_conflicting_organisation_headers_are_rejected(client):
         "/api/v2/me", headers={"X-Organisation-Id": H, "X-Hospital-Id": str(uuid4())}
     )
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("provider", ["groq", "mistral"])
+def test_text_ai_provider_http_contract(monkeypatch, provider):
+    import httpx
+    import json
+
+    seen = []
+    result = Assessment(
+        summary="Synthetic review", response_draft="Your team will review this."
+    ).model_dump()
+
+    def respond(request):
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(result)},
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), trust_env=False)
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", provider)
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setenv("MISTRAL_API_KEY", "mistral-test-key")
+    for name in ("CLINOPS_TEXT_MODEL", "CLINOPS_GROQ_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    assert (
+        worker.ai_text("Synthetic message", {"name": "Synthetic study"}).summary
+        == "Synthetic review"
+    )
+    request = seen[0]
+    data = json.loads(request.content)
+    assert request.url.host == (
+        "api.groq.com" if provider == "groq" else "api.mistral.ai"
+    )
+    assert request.headers["Authorization"] == "Bearer " + provider + "-test-key"
+    assert data["response_format"] == {"type": "json_object"}
+    assert "HUMAN REVIEW" in data["messages"][0]["content"]
+    if provider == "groq":
+        assert data["model"] == "openai/gpt-oss-20b"
+        assert data["max_completion_tokens"] == 2048
+        assert data["reasoning_effort"] == "low"
+    else:
+        assert data["model"] == "mistral-small-latest"
+        assert data["max_tokens"] == 1600
+
+
+def test_ai_selection_and_missing_key_do_not_use_other_provider(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setenv("MISTRAL_API_KEY", "mistral-test")
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "auto")
+    assert worker.text_ai_config()[0] == "groq"
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert worker.text_ai_config()[0] == "mistral"
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    result = worker.ai_text("Synthetic report", {"name": "Test"})
+    assert result.severity == "Unassessed"
+    assert "Manual assessment required" in result.uncertainties
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "invalid")
+    with pytest.raises(ValueError):
+        worker.text_ai_config()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"finish_reason": "length", "message": {"content": "{}"}},
+        {
+            "finish_reason": "stop",
+            "message": {"content": None, "refusal": "Cannot respond"},
+        },
+        {"finish_reason": "stop", "message": {"content": '{"severity":"Harmless"}'}},
+    ],
+)
+def test_ai_rejects_truncated_refused_or_invalid_assessment(monkeypatch, response):
+    import httpx
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"choices": [response]})
+        ),
+        trust_env=False,
+    )
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    with pytest.raises(ValueError):
+        worker.ai_text("Synthetic report", {"name": "Test"})
+
+
+def test_ai_429_has_no_silent_failover_and_diagnostic_hides_secrets(
+    monkeypatch, capsys
+):
+    import httpx
+    from portal import check_ai
+
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.host)
+        return httpx.Response(
+            429,
+            headers={"retry-after": "60"},
+            json={"error": {"message": "do not log sensitive-test-key or report"}},
+        )
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        worker.httpx,
+        "Client",
+        lambda **kwargs: real_client(
+            transport=httpx.MockTransport(respond), trust_env=False
+        ),
+    )
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "sensitive-test-key")
+    monkeypatch.setenv("MISTRAL_API_KEY", "other-key")
+    assert check_ai.main() == 1
+    output = capsys.readouterr().out
+    assert "429" in output and "60" in output
+    assert "sensitive-test-key" not in output and "do not log" not in output
+    assert calls == ["api.groq.com"]
