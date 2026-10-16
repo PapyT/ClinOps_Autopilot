@@ -662,6 +662,65 @@ def test_platform_directory_denies_non_allowlisted_admin(client, monkeypatch):
     assert response.json() == {"enabled": False, "account_id": actor.user_id}
 
 
+def test_channel_details_require_admin(client):
+    response = client.patch(
+        f"/api/v2/integrations/{CID}",
+        json={"label": "SMS tests", "public_address": "20988"},
+    )
+    assert response.status_code == 403
+    fake_db.supabase.table.assert_not_called()
+
+
+def test_channel_details_update_only_public_fields_in_own_organisation(client):
+    actor = platform_admin()
+    app.dependency_overrides[security.admin] = lambda: actor
+    table = fake_db.supabase.table.return_value
+    table.update.return_value.eq.return_value.eq.return_value.execute.return_value.data = [
+        {"id": CID}
+    ]
+    response = client.patch(
+        f"/api/v2/integrations/{CID}",
+        json={"label": " SMS tests ", "public_address": " 20988 "},
+    )
+    assert response.status_code == 200
+    table.update.assert_called_once_with(
+        {"label": "SMS tests", "public_address": "20988"}
+    )
+    table.update.return_value.eq.assert_called_once_with("id", CID)
+    table.update.return_value.eq.return_value.eq.assert_called_once_with(
+        "hospital_id", H
+    )
+    assert table.insert.call_args.args[0]["action"] == "INTEGRATION_DETAILS_UPDATED"
+    assert (
+        client.patch(
+            f"/api/v2/integrations/{CID}",
+            json={
+                "label": "SMS tests",
+                "public_address": "20988",
+                "secret_env": "FORGED",
+            },
+        ).status_code
+        == 422
+    )
+    assert table.update.call_count == 1
+
+
+def test_channel_details_missing_or_other_organisation_returns_404(client):
+    app.dependency_overrides[security.admin] = platform_admin
+    table = fake_db.supabase.table.return_value
+    table.update.return_value.eq.return_value.eq.return_value.execute.return_value.data = (
+        []
+    )
+    assert (
+        client.patch(
+            f"/api/v2/integrations/{CID}",
+            json={"label": "SMS tests", "public_address": "20988"},
+        ).status_code
+        == 404
+    )
+    table.insert.assert_not_called()
+
+
 def test_platform_directory_allows_explicit_owner_only(client, monkeypatch):
     actor = platform_admin()
     app.dependency_overrides[security.admin] = lambda: actor

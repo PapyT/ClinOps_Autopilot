@@ -181,6 +181,11 @@ class OrganisationInput(StrictModel):
     emergency_message: str = Field(min_length=10, max_length=1000)
 
 
+class IntegrationDetails(StrictModel):
+    label: str = Field(min_length=2, max_length=100)
+    public_address: str = Field(default="", max_length=200)
+
+
 class IntegrationInput(StrictModel):
     site_id: UUID | None = None
     provider: Literal["email", "whatsapp", "sms", "telegram", "voice", "ussd"]
