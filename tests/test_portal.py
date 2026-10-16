@@ -3,7 +3,7 @@
 import sys
 import types
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
@@ -15,7 +15,7 @@ fake_db = types.ModuleType("database.client")
 fake_db.supabase = MagicMock()
 sys.modules["database.client"] = fake_db
 from main import app
-from portal import api, security, integrations, worker
+from portal import api, security, integrations, worker, access
 from portal.models import Report, Upload, Assessment, Decision, Account
 from portal.security import Identity
 
@@ -37,6 +37,7 @@ def client(monkeypatch):
     app.dependency_overrides[security.ready] = lambda: user
     app.dependency_overrides[security.staff] = lambda: user
     monkeypatch.setattr(api, "limited", lambda *a, **k: None)
+    monkeypatch.setattr(access, "limited", lambda *a, **k: None)
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client
     app.dependency_overrides.clear()
@@ -634,3 +635,275 @@ def test_distress_flag_requires_report_evidence(
     result = worker.ai_text(body, {"name": "Trial anxiety"})
     assert result.emotional_distress_evidence == expected
     assert result.emotional_distress is bool(expected)
+
+
+def platform_admin():
+    return Identity(
+        str(uuid4()),
+        {
+            "id": str(uuid4()),
+            "role": "admin",
+            "must_change_password": False,
+            "platform_owner": True,
+        },
+        {"id": H},
+        None,
+    )
+
+
+def test_platform_directory_denies_non_allowlisted_admin(client, monkeypatch):
+    actor = platform_admin()
+    app.dependency_overrides[security.admin] = lambda: actor
+    monkeypatch.delenv("CLINOPS_PLATFORM_OWNER_IDS", raising=False)
+    response = client.get("/api/v2/platform/organisations")
+    assert response.status_code == 403
+    fake_db.supabase.table.assert_not_called()
+    response = client.get("/api/v2/platform/access")
+    assert response.json() == {"enabled": False, "account_id": actor.user_id}
+
+
+def test_platform_directory_allows_explicit_owner_only(client, monkeypatch):
+    actor = platform_admin()
+    app.dependency_overrides[security.admin] = lambda: actor
+    monkeypatch.setenv("CLINOPS_PLATFORM_OWNER_IDS", actor.user_id)
+    query = fake_db.supabase.table.return_value
+    query.select.return_value.order.return_value.order.return_value.range.return_value.execute.return_value = types.SimpleNamespace(
+        data=[{"id": H, "name": "Synthetic research organisation", "active": True}],
+        count=1,
+    )
+    query.select.return_value.in_.return_value.eq.return_value.order.return_value.execute.return_value.data = [
+        {
+            "id": MID,
+            "hospital_id": H,
+            "full_name": "Synthetic admin",
+            "login_name": "admin",
+            "active": True,
+        }
+    ]
+    response = client.get("/api/v2/platform/organisations")
+    assert response.status_code == 200
+    assert response.json()["data"][0]["admins"][0]["login_name"] == "admin"
+    assert response.json()["total"] == 1
+    assert all(
+        call.args[0] in ("clinops_hospitals", "clinops_memberships")
+        for call in fake_db.supabase.table.call_args_list
+    )
+    assert client.get("/api/v2/platform/organisations?page=0").status_code == 422
+
+
+def test_participant_cannot_become_owner_via_metadata(monkeypatch):
+    monkeypatch.setenv("CLINOPS_PLATFORM_OWNER_IDS", user.user_id)
+    assert not access.is_owner(user)
+    with pytest.raises(HTTPException) as exc:
+        access.owner(user)
+    assert exc.value.status_code == 403
+
+
+def test_owner_reset_checks_target_organisation_and_role(client, monkeypatch):
+    actor = platform_admin()
+    app.dependency_overrides[security.admin] = lambda: actor
+    monkeypatch.setenv("CLINOPS_PLATFORM_OWNER_IDS", actor.user_id)
+    target = {
+        "id": MID,
+        "hospital_id": H,
+        "user_id": str(uuid4()),
+        "login_name": "admin",
+    }
+    lookup = MagicMock(
+        side_effect=lambda table, **filters: (
+            target if table == "clinops_memberships" else {"entry_code": "ORG123"}
+        )
+    )
+    monkeypatch.setattr(access, "one", lookup)
+    response = client.post(
+        f"/api/v2/platform/organisations/{H}/admins/{MID}/reset-password"
+    )
+    assert response.status_code == 200
+    assert len(response.json()["temporary_password"]) >= 12
+    lookup.assert_any_call(
+        "clinops_memberships",
+        id=UUID(MID),
+        hospital_id=UUID(H),
+        role="admin",
+        active=True,
+    )
+    update = fake_db.supabase.table.return_value.update.call_args_list[0].args[0]
+    assert update["must_change_password"] is True and update["session_valid_after"]
+    audit = fake_db.supabase.table.return_value.insert.call_args.args[0]
+    assert audit["details"]["owner_user_id"] == actor.user_id
+    assert "temporary_password" not in str(audit)
+
+
+def test_recovery_request_has_generic_response_and_no_token_leak(client, monkeypatch):
+    member = {"id": MID, "hospital_id": H, "user_id": PID, "login_name": "synthetic"}
+    monkeypatch.setattr(
+        access,
+        "one",
+        lambda table, **filters: {"id": H} if table == "clinops_hospitals" else member,
+    )
+    notify = MagicMock()
+    mail = MagicMock(return_value=True)
+    monkeypatch.setattr(access, "notify_recovery", notify)
+    monkeypatch.setattr(access, "mail_config", lambda hid: {"host": "mail.test"})
+    monkeypatch.setattr(access, "send_recovery", mail)
+    good = client.post(
+        "/api/v2/password-recovery",
+        json={"organisation_id": H, "identifier": "synthetic"},
+    )
+    assert good.status_code == 200 and good.json() == {
+        "message": access.RECOVERY_MESSAGE
+    }
+    notify.assert_called_once_with(member)
+    mail.assert_called_once()
+    monkeypatch.setattr(access, "one", lambda *a, **kw: None)
+    missing = client.post(
+        "/api/v2/password-recovery",
+        json={"organisation_id": H, "identifier": "unknown"},
+    )
+    assert missing.json() == good.json()
+    assert (
+        client.post(
+            "/api/v2/password-recovery",
+            json={
+                "organisation_id": H,
+                "identifier": "synthetic",
+                "email": "attacker@example.test",
+            },
+        ).status_code
+        == 422
+    )
+
+
+def test_recovery_mail_goes_to_registered_contact_not_internal_alias(monkeypatch):
+    member = {"user_id": PID, "contact_email": "registered@example.test"}
+    fake_db.supabase.auth.admin.get_user_by_id.return_value.user.email = (
+        "internal@participants.clinops.invalid"
+    )
+    fake_db.supabase.auth.admin.generate_link.return_value.properties.hashed_token = (
+        "private-recovery-token"
+    )
+    smtp = MagicMock()
+    smtp.__enter__.return_value.send_message.return_value = {}
+    monkeypatch.setattr(access.smtplib, "SMTP", lambda *a, **kw: smtp)
+    monkeypatch.setenv("CLINOPS_PUBLIC_URL", "https://clin-ops-autopilot.vercel.app")
+    assert access.send_recovery(
+        member,
+        {
+            "host": "smtp.test",
+            "port": "587",
+            "user": "test",
+            "password": "test",
+            "from": "care@example.test",
+        },
+    )
+    msg = smtp.__enter__.return_value.send_message.call_args.args[0]
+    assert msg["To"] == "registered@example.test"
+    assert "/recover-password#token_hash=private-recovery-token" in msg.get_content()
+    fake_db.supabase.auth.admin.generate_link.assert_called_with(
+        {"type": "recovery", "email": "internal@participants.clinops.invalid"}
+    )
+    monkeypatch.setenv("CLINOPS_PUBLIC_URL", "https://attacker.test@evil.test")
+    with pytest.raises(ValueError):
+        access.send_recovery(
+            member,
+            {
+                "host": "smtp.test",
+                "port": "587",
+                "user": "test",
+                "password": "test",
+                "from": "care@example.test",
+            },
+        )
+
+
+def test_recovery_rejects_invalid_token_without_password_write(client, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://project.test")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-server-key")
+    isolated = MagicMock()
+    isolated.auth.verify_otp.side_effect = RuntimeError(
+        "Do not expose provider details"
+    )
+    monkeypatch.setattr(access, "create_client", lambda *a: isolated)
+    response = client.post(
+        "/api/v2/password-recovery/complete",
+        json={"token_hash": "x" * 64, "password": "a-long-synthetic-password"},
+    )
+    assert response.status_code == 400
+    assert "provider details" not in response.text
+    isolated.auth.update_user.assert_not_called()
+    fake_db.supabase.table.assert_not_called()
+
+
+def test_https_recovery_mail_is_private_and_does_not_follow_redirects(monkeypatch):
+    import httpx
+    import json
+
+    member = {"user_id": PID, "contact_email": "registered@example.test"}
+    fake_db.supabase.auth.admin.get_user_by_id.return_value.user.email = (
+        "internal@staff.clinops.invalid"
+    )
+    fake_db.supabase.auth.admin.generate_link.return_value.properties.hashed_token = (
+        "private-token"
+    )
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(200, json={"id": "accepted"})
+
+    real_client = httpx.Client
+    options = []
+
+    def factory(**kwargs):
+        options.append(kwargs)
+        return real_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(access.httpx, "Client", factory)
+    monkeypatch.setenv("CLINOPS_PUBLIC_URL", "https://clin-ops-autopilot.vercel.app")
+    assert access.send_recovery(
+        member,
+        {"provider": "resend", "key": "synthetic-key", "from": "care@example.test"},
+    )
+    assert calls[0].url == "https://api.resend.com/emails"
+    payload = json.loads(calls[0].content)
+    assert payload["to"] == [member["contact_email"]]
+    assert "#token_hash=private-token" in payload["text"]
+    assert options[0]["follow_redirects"] is False
+    assert options[0]["trust_env"] is False
+    fake_db.supabase.table.assert_not_called()
+
+
+def test_recovery_completes_for_verified_identity_and_token_replay_fails(
+    client, monkeypatch
+):
+    monkeypatch.setenv("SUPABASE_URL", "https://project.test")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-server-key")
+    verified = str(uuid4())
+    isolated = MagicMock()
+    isolated.auth.verify_otp.side_effect = [
+        types.SimpleNamespace(
+            user=types.SimpleNamespace(id=verified), session=object()
+        ),
+        RuntimeError("used token"),
+    ]
+    monkeypatch.setattr(access, "create_client", lambda *a: isolated)
+    table = fake_db.supabase.table.return_value
+    table.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+        {"id": MID, "hospital_id": H}
+    ]
+    payload = {"token_hash": "x" * 64, "password": "a-long-synthetic-password"}
+    response = client.post("/api/v2/password-recovery/complete", json=payload)
+    assert response.status_code == 200
+    isolated.auth.verify_otp.assert_called_with(
+        {"token_hash": "x" * 64, "type": "recovery"}
+    )
+    isolated.auth.update_user.assert_called_once_with({"password": payload["password"]})
+    assert all(
+        call.args == ("user_id", verified)
+        for call in table.update.return_value.eq.call_args_list
+    )
+    assert (
+        client.post("/api/v2/password-recovery/complete", json=payload).status_code
+        == 400
+    )
+    assert isolated.auth.update_user.call_count == 1

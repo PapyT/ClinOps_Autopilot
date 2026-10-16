@@ -32,6 +32,7 @@ export interface Organisation {
   organisation_type: string;
 }
 export interface Member {
+  platform_owner?: boolean;
   id: string;
   full_name: string;
   role: "admin" | "staff" | "participant";

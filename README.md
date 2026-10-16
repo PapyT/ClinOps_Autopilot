@@ -1,6 +1,6 @@
 # ClinOps Autopilot — organisation reporting platform
 
-A organisation-scoped clinical trial reporting workspace. Participants sign in with care-team-issued accounts and send text, voice recordings, video, images, audio, PDFs, or text files. Staff review the original report, edit assessments and replies, manage follow-ups and record reporting deadlines. Administrators manage organisation details, staff, trials and channel integrations.
+An organisation-scoped clinical trial reporting workspace. Participants sign in with care-team-issued accounts and send text, voice recordings, video, images, audio, PDFs, or text files. Staff review the original report, edit assessments and replies, manage follow-ups and record reporting deadlines. Administrators manage organisation details, staff, trials and channel integrations.
 
 The organisation entry code selects the organisation. It is not authentication. That selection is remembered on the device. Sessions use tab-scoped sessionStorage to survive reloads, and the portal signs out after 15 minutes of inactivity. The activity deadline survives reloads and is checked when returning to a background tab; token refresh does not reset it. Accounts require a password change at first use.
 
@@ -33,3 +33,5 @@ Text analysis supports Groq and Mistral. For Groq, set `GROQ_API_KEY` and `CLINO
 `CLINOPS_AI_PROVIDER=auto` prefers Groq if its key is configured, otherwise Mistral. Explicit selection does not fall back to another provider when a request fails. Missing keys preserve reports for manual review; provider errors use the existing durable retry queue. AI suggestions and reply drafts still require human review. Test with fictional reports before using a provider for participant data.
 
 On Windows, download current main, keep your credentials in the same PowerShell session, run `powershell -ExecutionPolicy Bypass -File .\start-worker.ps1 -AiProvider groq`. The launcher privately prompts for a Groq key if it is not already set. Restarting recreates the container with the selected settings. Run `docker exec CONTAINER_ID python -m portal.check_ai` from another terminal for a synthetic analysis test. It prints no keys or report contents. Retry failed analysis jobs in Operations after the test passes.
+
+See [account recovery and platform-owner access](docs/access-recovery.md) for owner activation and recovery email setup.

@@ -143,12 +143,45 @@ async function main() {
     "PASS: participant/staff route boundaries, modal typing focus, Escape and focus restoration",
   );
   await authChecks();
+  await recoveryChecks();
   dom.window.close();
 }
 main().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
+
+async function recoveryChecks() {
+  const Link = ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);
+  const root = createRoot(document.getElementById("root"));
+  const Recovery = load("frontend/src/app/recover-password/page.tsx", {
+    "next/link": { default: Link },
+    "@/lib/auth": { useAuth: () => ({ organisation: null, signOut: async () => {} }) },
+    "@/lib/portal": { post: async () => { throw new Error("No request on mount"); }, errorMessage: String },
+    "@/components/ui": { Brand: () => null, ErrorBox: () => null },
+  }).default;
+  window.history.replaceState(null, "", "/recover-password#token_hash=synthetic-private-token");
+  await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(Recovery))));
+  assert.equal(window.location.hash, "", "Recovery tokens must leave the browser address");
+  assert.equal(document.querySelectorAll('input[type="password"]').length, 2, "StrictMode preserves the recovery form without an organisation selection");
+  assert.match(document.body.textContent, /Choose a new password/);
+  await React.act(async () => root.unmount());
+
+  const calls = [];
+  const directoryRoot = createRoot(document.getElementById("root"));
+  const member = { id: "member", role: "admin", platform_owner: true };
+  const Platform = load("frontend/src/app/platform/page.tsx", {
+    "@/lib/auth": { useAuth: () => ({ member }) },
+    "@/lib/portal": { request: async (path) => { calls.push(path); return { enabled: false, account_id: "own-account-id" }; }, errorMessage: String },
+    "@/components/shell": { Shell: ({children}) => React.createElement("main", null, children) },
+    "@/components/ui": { ErrorBox: () => null, Loading: () => null, Empty: () => null },
+  }).default;
+  await React.act(async () => directoryRoot.render(React.createElement(Platform)));
+  assert.deepEqual(calls, ["/platform/access"], "A client owner flag must not fetch a directory when server access is denied");
+  assert.match(document.body.textContent, /own-account-id/);
+  await React.act(async () => directoryRoot.unmount());
+  console.log("PASS: StrictMode recovery token handling and server-authorised directory access");
+}
 
 async function authChecks() {
   const helpers = load("frontend/src/lib/session.ts");

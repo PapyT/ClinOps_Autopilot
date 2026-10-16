@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from portal.api import router
+from portal.access import router as access_router
 from portal.integrations import router as inbound_router
 
 logging.basicConfig(level=logging.INFO)
@@ -25,7 +26,12 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Authorization", "Content-Type", "X-Hospital-Id", "X-Organisation-Id"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Hospital-Id",
+        "X-Organisation-Id",
+    ],
 )
 
 
@@ -56,6 +62,7 @@ async def unavailable(request: Request, error: Exception):
 
 app.include_router(router)
 app.include_router(inbound_router)
+app.include_router(access_router)
 # Legacy source remains for explicit migration, never mounted on the v2 API.
 if __name__ == "__main__":
     import uvicorn

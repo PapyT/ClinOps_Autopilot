@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -128,6 +129,9 @@ export default function Login() {
               <ArrowRight size={18} />
             </button>
           </form>
+          <Link href="/recover-password" className="text-link">
+            Forgot your password?
+          </Link>
           <p className="help-text">
             Need help signing in? Contact your organisation’s care team.
             {organisation.support_phone && (
