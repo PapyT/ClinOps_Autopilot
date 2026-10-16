@@ -15,6 +15,7 @@ from portal.models import (
     Decision,
     OrganisationInput,
     IntegrationInput,
+    IntegrationDetails,
     Login,
     Report,
     StudyInput,
@@ -790,6 +791,37 @@ def add_integration(body: IntegrationInput, user: Identity = Depends(admin)):
         .execute()
         .data[0]
     }
+
+
+@router.patch("/integrations/{integration_id}")
+def edit_integration(
+    integration_id: UUID, body: IntegrationDetails, user: Identity = Depends(admin)
+):
+    values = {
+        "label": body.label.strip(),
+        "public_address": body.public_address.strip(),
+    }
+    if len(values["label"]) < 2:
+        raise HTTPException(422, "Enter a connection name of at least two characters")
+    rows = (
+        supabase.table("clinops_integrations")
+        .update(values)
+        .eq("id", str(integration_id))
+        .eq("hospital_id", user.hospital_id)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(404, "Integration not found")
+    supabase.table("clinops_audit").insert(
+        {
+            "hospital_id": user.hospital_id,
+            "actor_id": user.member_id,
+            "action": "INTEGRATION_DETAILS_UPDATED",
+            "details": {"integration_id": str(integration_id), "fields": list(values)},
+        }
+    ).execute()
+    return {"success": True}
 
 
 @router.post("/integrations/{integration_id}/toggle")

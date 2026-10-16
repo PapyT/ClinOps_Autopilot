@@ -34,6 +34,8 @@ export default function Integrations() {
   const [data, setData] = useState<Integration[]>([]);
   const [sites, setSites] = useState<ResearchSite[]>([]);
   const [show, setShow] = useState(false);
+  const [editing, setEditing] = useState<Integration | null>(null);
+  const [details, setDetails] = useState({ label: "", public_address: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
@@ -190,6 +192,20 @@ export default function Integrations() {
                 )}
                 <button
                   className="btn btn-outline btn-full"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditing(i);
+                    setDetails({
+                      label: i.label,
+                      public_address: i.public_address || "",
+                    });
+                    setError("");
+                  }}
+                >
+                  Edit channel
+                </button>
+                <button
+                  className="btn btn-outline btn-full"
                   onClick={() => void toggle(i.id)}
                 >
                   {i.enabled ? "Disable channel" : "Enable channel"}
@@ -198,6 +214,72 @@ export default function Integrations() {
             );
           })}
         </div>
+      )}
+      {editing && (
+        <Modal
+          title="Edit reporting channel"
+          onClose={() => {
+            if (!busy) setEditing(null);
+          }}
+        >
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (busy) return;
+              setBusy(true);
+              setError("");
+              try {
+                await request(`/integrations/${editing.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify(details),
+                });
+                setEditing(null);
+                await load();
+              } catch (error) {
+                setError(errorMessage(error));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              Connection name
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                value={details.label}
+                onChange={(event) =>
+                  setDetails({ ...details, label: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Participant-facing number, email or code
+              <input
+                maxLength={200}
+                value={details.public_address}
+                placeholder={
+                  editing.provider === "sms"
+                    ? "e.g. 20988"
+                    : "Your provider-assigned contact address"
+                }
+                onChange={(event) =>
+                  setDetails({ ...details, public_address: event.target.value })
+                }
+              />
+            </label>
+            <p className="field-hint">
+              Use the number or address assigned by your provider. This does not
+              provision a new number. The receiving endpoint and server secret
+              reference stay the same.
+            </p>
+            <ErrorBox message={error} />
+            <button className="btn btn-primary btn-full" disabled={busy}>
+              {busy ? "Saving…" : "Save changes"}
+            </button>
+          </form>
+        </Modal>
       )}
       {show && (
         <Modal title="Add a reporting channel" onClose={() => setShow(false)}>

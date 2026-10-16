@@ -77,6 +77,8 @@ The launcher forwards organisation-specific `CLINOPS_...` variables to Docker. K
 5. Open the provider's browser simulator. Use the fictional participant's registered phone number as the simulator handset. Send `P001 I feel nauseous` to the shortcode, replacing `P001` with the actual participant reporting code.
 6. Check ClinOps Operations for unmatched intake or processing failures, then the case list for the matched report. Check the simulator for an acknowledgement. Approve a staff reply and verify that it returns to the simulator and remains in case history.
 
+If the provider-assigned shortcode changes, open ClinOps Integrations → Edit channel, change the participant-facing number and save. Confirm the new code in the provider dashboard first. Editing these details preserves the channel ID, receiving endpoint and secret reference; it does not provision a shortcode at the provider.
+
 For live use, ask the provider about two-way numbers/shortcodes supported in Nigeria, network coverage, approvals and charges. An alphanumeric sender ID for outbound SMS is not a receiving number. Live testing uses a live provider application and its username/key, not `sandbox` credentials.
 
 ## 4. WhatsApp: Meta Cloud API
