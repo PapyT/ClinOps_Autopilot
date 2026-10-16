@@ -1,5 +1,6 @@
 import logging
 import os
+from uuid import UUID
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -38,6 +39,21 @@ app.add_middleware(
 @app.middleware("http")
 async def private_responses(request: Request, call_next):
     response = await call_next(request)
+    if request.url.path.startswith("/api/v2/inbound/"):
+        # Log only the server's route template and a validated channel UUID.
+        # Never log the full URL, query token, headers, sender or report body.
+        route = request.scope.get("route")
+        try:
+            channel = str(UUID(str(request.path_params.get("integration_id", ""))))
+        except ValueError:
+            channel = "invalid"
+        logging.getLogger("clinops.ingress").info(
+            "Callback result route=%s channel=%s method=%s status=%s",
+            getattr(route, "path", "unmatched"),
+            channel,
+            request.method,
+            response.status_code,
+        )
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
