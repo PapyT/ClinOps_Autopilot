@@ -9,6 +9,7 @@ staff review until a gateway has uploaded it through the private upload API.
 import hashlib
 import hmac
 import json
+import logging
 import os
 from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -18,6 +19,7 @@ from portal.security import one
 from portal.models import Upload
 
 router = APIRouter(prefix="/api/v2/inbound", tags=["Hospital integrations"])
+log = logging.getLogger("clinops.ingress")
 
 
 class Envelope(BaseModel):
@@ -70,7 +72,13 @@ def capture(cfg, envelope, code=None, urgent=False):
             .execute()
             .data
         )
-    except Exception:
+    except Exception as exc:
+        code = str(getattr(exc, "code", ""))
+        log.warning(
+            "Receipt persistence failed exception=%s code=%s",
+            type(exc).__name__,
+            code if code.isalnum() and len(code) <= 16 else "unavailable",
+        )
         raise HTTPException(503, "Receipt could not be persisted. Retry this event.")
 
 
@@ -195,6 +203,7 @@ async def telecom_payload(integration_id, request, provider):
         "token", ""
     )
     if not hmac.compare_digest(credential, secret):
+        log.warning("Telecom callback rejected: credential mismatch")
         raise HTTPException(403, "Invalid callback credential")
     raw = b""
     async for chunk in request.stream():
@@ -216,6 +225,7 @@ async def sms_callback(integration_id: UUID, request: Request):
 
     cfg, form = await telecom_payload(integration_id, request, "sms")
     if cfg.get("public_address") and form.get("to") != cfg["public_address"]:
+        log.warning("SMS callback rejected: receiving number mismatch")
         raise HTTPException(403, "Wrong receiving number")
     try:
         event = Envelope(

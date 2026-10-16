@@ -330,6 +330,52 @@ def test_sms_saves_code_and_urgent_routing_with_receipt(client, monkeypatch):
     assert args[1]["code"] == "P001" and args[1]["is_urgent"] is True
 
 
+def test_callback_status_logs_exclude_tokens_senders_and_report_text(
+    client, monkeypatch, caplog
+):
+    import logging
+
+    cfg = {
+        "id": CID,
+        "hospital_id": H,
+        "provider": "sms",
+        "adapter": "africastalking",
+        "public_address": "20988",
+    }
+    token = "private-callback-token"
+    monkeypatch.setattr(integrations, "configuration", lambda _: (cfg, token))
+    caplog.set_level(logging.INFO, logger="clinops.ingress")
+    response = client.post(
+        f"/api/v2/inbound/{CID}/sms?token={token}",
+        data={
+            "id": "synthetic-message",
+            "from": "+2340000000000",
+            "to": "20988",
+            "text": "P001 synthetic-private-report",
+        },
+    )
+    assert response.status_code == 200
+    messages = " ".join(
+        r.getMessage() for r in caplog.records if r.name == "clinops.ingress"
+    )
+    assert "status=200" in messages and CID in messages
+    assert (
+        token not in messages
+        and "2340000000000" not in messages
+        and "synthetic-private-report" not in messages
+    )
+    caplog.clear()
+    response = client.post(
+        f"/api/v2/inbound/{CID}/sms?token=wrong-private-token", data={}
+    )
+    assert response.status_code == 403
+    messages = " ".join(
+        r.getMessage() for r in caplog.records if r.name == "clinops.ingress"
+    )
+    assert "credential mismatch" in messages and "status=403" in messages
+    assert "wrong-private-token" not in messages and token not in messages
+
+
 def test_private_telegram_only(client, monkeypatch):
     cfg = {
         "id": str(uuid4()),
