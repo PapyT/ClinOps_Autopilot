@@ -588,3 +588,49 @@ def test_ai_429_has_no_silent_failover_and_diagnostic_hides_secrets(
     assert "429" in output and "60" in output
     assert "sensitive-test-key" not in output and "do not log" not in output
     assert calls == ["api.groq.com"]
+
+
+@pytest.mark.parametrize(
+    "body,flag,quotes,expected",
+    [
+        ("I feel nauseous and have diarrhea.", True, [], []),
+        ("I feel nauseous and have diarrhea.", True, ["I am scared"], []),
+        ("I am scared and feel nauseous.", True, ["I am scared"], ["I am scared"]),
+        ("I am\n scared and feel nauseous.", True, ["I am scared"], ["I am scared"]),
+        ("I am scared.", False, ["I am scared"], []),
+        ("A synthetic report.", True, ["Trial anxiety"], []),
+    ],
+)
+def test_distress_flag_requires_report_evidence(
+    monkeypatch, body, flag, quotes, expected
+):
+    import httpx
+    import json
+
+    assessment = Assessment(
+        summary="Synthetic review",
+        emotional_distress=flag,
+        emotional_distress_evidence=quotes,
+    ).model_dump()
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"content": json.dumps(assessment)},
+                        }
+                    ]
+                },
+            )
+        ),
+        trust_env=False,
+    )
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    result = worker.ai_text(body, {"name": "Trial anxiety"})
+    assert result.emotional_distress_evidence == expected
+    assert result.emotional_distress is bool(expected)

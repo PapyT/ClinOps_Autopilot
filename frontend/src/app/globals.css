@@ -3319,7 +3319,9 @@ body {
 [data-theme="dark"] .text-btn:hover {
   color: var(--mint);
 }
-[data-theme="dark"] .report-tools button:is(:hover, :focus-visible):not(:disabled),
+[data-theme="dark"]
+  .report-tools
+  button:is(:hover, :focus-visible):not(:disabled),
 [data-theme="dark"] .file-button:is(:hover, :focus-visible):not(:disabled) {
   background: #243e31;
   color: var(--ink);
@@ -3357,4 +3359,25 @@ body {
 .site-choice .check-label {
   margin-block: 10px;
   font-weight: 400;
+}
+
+/* Conversation content must use theme tokens, including more specific child rules. */
+[data-theme="dark"] .message {
+  border-color: var(--line);
+}
+[data-theme="dark"] .message > p,
+[data-theme="dark"] .transcript p {
+  color: var(--ink);
+}
+[data-theme="dark"] .message-meta strong,
+[data-theme="dark"] .message-meta span,
+[data-theme="dark"] .transcript strong {
+  color: var(--muted);
+}
+.assessment-panel .warning blockquote {
+  margin: 10px 0 0;
+  padding-left: 12px;
+  border-left: 3px solid currentColor;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

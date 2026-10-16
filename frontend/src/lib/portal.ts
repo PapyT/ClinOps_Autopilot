@@ -99,6 +99,7 @@ export interface Assessment {
   seriousness_criteria: string[];
   expectedness: string;
   emotional_distress: boolean;
+  emotional_distress_evidence?: string[];
   medicine_mentions: string[];
   response_draft?: string;
 }

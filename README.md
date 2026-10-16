@@ -21,7 +21,7 @@ See [deployment](docs/deployment.md), [integrations](docs/integrations.md) and [
 
 ## Multichannel reporting upgrade
 
-See [channel setup and acceptance](docs/multichannel-setup.md). Apply the additional migrations in `supabase/migrations/` after the numbered `db/` migrations. `npm run test:frontend` verifies modal focus and route boundaries.
+See the [step-by-step channel walkthrough](docs/channel-walkthrough.md) and [channel setup and acceptance](docs/multichannel-setup.md). Apply the additional migrations in `supabase/migrations/` after the numbered `db/` migrations. `npm run test:frontend` verifies modal focus and route boundaries.
 
 See [organisation, study and site setup](docs/organisation-model.md) for scope assignments and preserved legacy identifiers.
 

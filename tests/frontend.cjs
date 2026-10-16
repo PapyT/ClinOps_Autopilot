@@ -42,6 +42,55 @@ function load(file, mocks = {}) {
 const { Modal } = load("frontend/src/components/ui.tsx");
 const { isParticipantRoute } = load("frontend/src/lib/routes.ts");
 async function main() {
+  const { analysisLabel, distressEvidence } = load(
+    "frontend/src/lib/assessment.ts",
+  );
+  assert.equal(
+    analysisLabel("MANUAL_REQUIRED", true),
+    "Analysis complete · needs review",
+  );
+  assert.equal(
+    analysisLabel("MANUAL_REQUIRED", false),
+    "Manual review required",
+  );
+  assert.equal(analysisLabel("QUEUED", true), "QUEUED");
+  assert.deepEqual(
+    distressEvidence({ emotional_distress: true }, ["Nausea and diarrhea"]),
+    [],
+    "Legacy flags without source evidence must not display",
+  );
+  assert.deepEqual(
+    distressEvidence(
+      {
+        emotional_distress: true,
+        emotional_distress_evidence: ["I am anxious"],
+      },
+      ["Nausea and diarrhea"],
+    ),
+    [],
+    "Invented evidence must not display",
+  );
+  assert.deepEqual(
+    distressEvidence(
+      {
+        emotional_distress: true,
+        emotional_distress_evidence: ["I am scared", "I am scared"],
+      },
+      ["I am  scared and feel unwell"],
+    ),
+    ["I am scared"],
+  );
+  assert.deepEqual(
+    distressEvidence(
+      {
+        emotional_distress: false,
+        emotional_distress_evidence: ["I am scared"],
+      },
+      ["I am scared"],
+    ),
+    [],
+  );
+
   assert.equal(isParticipantRoute("/participants"), false);
   assert.equal(isParticipantRoute("/participant/reports/123"), true);
   assert.equal(isParticipantRoute("/participant"), true);
