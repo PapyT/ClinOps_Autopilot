@@ -1752,14 +1752,17 @@ tbody tr:hover {
 .endpoint {
   display: flex;
   align-items: center;
-  background: #f7f9fb;
+  background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
   margin-bottom: 18px;
 }
 .endpoint code {
-  font-size: 9px;
+  font-size: 11px;
+  line-height: 1.6;
+  min-width: 0;
   flex: 1;
   word-break: break-all;
 }
@@ -1768,6 +1771,9 @@ tbody tr:hover {
 }
 .integration-card > p.small-muted {
   font-size: 9px;
+}
+.integration-card > p {
+  overflow-wrap: anywhere;
 }
 .settings-grid {
   display: grid;
