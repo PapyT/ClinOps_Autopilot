@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { analysisLabel, distressEvidence } from "@/lib/assessment";
 import { Detail, date, errorMessage, post, request } from "@/lib/portal";
 import { Shell } from "./shell";
 import { Badge, ErrorBox, FilePreview, Loading } from "./ui";
@@ -165,6 +166,12 @@ export function CaseView({ id }: { id: string }) {
   }
   const ca = detail?.case;
   const assessment = ca?.ai_assessment;
+  const distressQuotes = distressEvidence(
+    assessment,
+    (detail?.messages || [])
+      .filter((message) => message.direction === "inbound")
+      .flatMap((message) => [message.body || "", message.transcript || ""]),
+  );
   return (
     <Shell
       title={
@@ -279,7 +286,12 @@ export function CaseView({ id }: { id: string }) {
                   <section className="panel assessment-panel">
                     <p className="eyebrow">ASSISTED REVIEW</p>
                     <h2>AI suggestions</h2>
-                    <Badge value={ca!.assessment_state || "QUEUED"} />
+                    <Badge
+                      value={analysisLabel(
+                        ca!.assessment_state,
+                        Boolean(assessment),
+                      )}
+                    />
                     {assessment ? (
                       <>
                         <p>{assessment.summary}</p>
@@ -297,10 +309,16 @@ export function CaseView({ id }: { id: string }) {
                             </ul>
                           </div>
                         )}
-                        {assessment.emotional_distress && (
+                        {distressQuotes.length > 0 && (
                           <div className="warning">
-                            Possible emotional distress. Review the original
-                            report.
+                            <strong>
+                              Possible emotional distress · verify with the
+                              participant
+                            </strong>
+                            <p>Supporting report or transcript wording:</p>
+                            {distressQuotes.map((quote) => (
+                              <blockquote key={quote}>{quote}</blockquote>
+                            ))}
                           </div>
                         )}
                         {assessment.medicine_mentions?.length > 0 && (
@@ -312,8 +330,10 @@ export function CaseView({ id }: { id: string }) {
                       </>
                     ) : (
                       <p>
-                        Analysis is queued. You can review the original report
-                        immediately.
+                        {ca!.assessment_state === "QUEUED" ||
+                        !ca!.assessment_state
+                          ? "Analysis is queued. You can review the original report immediately."
+                          : "Automated analysis is unavailable for this report. Review the original report and complete the human assessment. Failed analysis jobs can be retried in Operations."}
                       </p>
                     )}
                     <div className="privacy-note">

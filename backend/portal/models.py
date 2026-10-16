@@ -217,6 +217,7 @@ class Assessment(StrictModel):
     summary: str = Field(default="", max_length=4000)
     uncertainties: list[str] = Field(default_factory=list, max_length=30)
     emotional_distress: bool = False
+    emotional_distress_evidence: list[str] = Field(default_factory=list, max_length=3)
     medicine_mentions: list[str] = Field(default_factory=list, max_length=30)
     response_draft: str = Field(default="", max_length=2000)
     # Deliberately no self-reported accuracy percentage, autonomous advice, or deadline.
