@@ -1439,6 +1439,19 @@ tbody tr:hover {
   gap: 15px;
   flex-wrap: wrap;
 }
+.participant-contacts {
+  min-width: 220px;
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+.participant-contacts p {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 11px;
+}
+.participant-contacts p:last-child {
+  margin-bottom: 0;
+}
 .table-actions .text-btn {
   font-size: 10px;
 }

@@ -171,6 +171,7 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                 <th>Name</th>
                 <th>Login name</th>
                 <th>{team ? "Role" : "Study"}</th>
+                {!team && <th>Contact details</th>}
                 <th>Status</th>
                 <th>Access</th>
               </tr>
@@ -249,6 +250,32 @@ export function AccountManager({ team = false }: { team?: boolean }) {
                       <td>
                         {p.clinops_trials?.name}
                         <small>{p.clinops_sites?.name}</small>
+                      </td>
+                      <td className="participant-contacts">
+                        <p>
+                          <strong>Phone: </strong>
+                          {p.phone ? (
+                            <a className="text-link" href={`tel:${p.phone}`}>
+                              {p.phone}
+                            </a>
+                          ) : (
+                            "Not recorded"
+                          )}
+                        </p>
+                        <p>
+                          <strong>Email: </strong>
+                          {p.email ? (
+                            <a className="text-link" href={`mailto:${p.email}`}>
+                              {p.email}
+                            </a>
+                          ) : (
+                            "Not recorded"
+                          )}
+                        </p>
+                        <p>
+                          <strong>Telegram ID: </strong>
+                          {p.telegram_id || "Not recorded"}
+                        </p>
                       </td>
                       <td>
                         <Badge
@@ -590,3 +617,4 @@ export function AccountManager({ team = false }: { team?: boolean }) {
     </Shell>
   );
 }
+

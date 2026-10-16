@@ -51,6 +51,7 @@ export interface Participant {
   language: string;
   email?: string;
   phone?: string;
+  telegram_id?: string;
   clinops_memberships?: Member;
   clinops_trials?: { name: string };
   clinops_sites?: { name: string; site_code: string };
