@@ -3381,3 +3381,49 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+[data-theme="dark"] .art-card {
+  background: #193127;
+  border-color: var(--line);
+  color: var(--ink);
+}
+[data-theme="dark"] .art-card small,
+[data-theme="dark"] label,
+[data-theme="dark"] .trust-line {
+  color: var(--muted);
+}
+[data-theme="dark"] .art-card-one svg {
+  color: var(--mint);
+}
+.recovery-panel {
+  max-width: 560px;
+  width: 100%;
+  padding: 32px;
+}
+.owner-directory {
+  display: grid;
+  gap: 18px;
+}
+.owner-organisation {
+  padding: 24px;
+}
+.owner-admins {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+.owner-admin {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.owner-admin p {
+  margin-bottom: 4px;
+}
+.owner-setup {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}

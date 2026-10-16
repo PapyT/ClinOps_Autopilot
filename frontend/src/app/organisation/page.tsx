@@ -101,7 +101,7 @@ export default function OrganisationEntry() {
               className="code-input"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="e.g. HOSP-2026"
+              placeholder="e.g. ORG-2026"
               autoComplete="off"
               maxLength={24}
               required
@@ -119,7 +119,7 @@ export default function OrganisationEntry() {
             <ShieldCheck size={18} />
             <span>
               We’ll remember your organisation on this device. You’ll still sign
-              in each visit to protect your information.
+              in again when your session ends to protect your information.
             </span>
           </div>
           <p className="help-text">

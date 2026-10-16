@@ -88,6 +88,15 @@ export function Shell({
               member.access_scope === "organisation",
           ),
           ...(member.role === "admin" ? adminLinks : []),
+          ...(member.platform_owner
+            ? [
+                {
+                  href: "/platform",
+                  label: "Platform directory",
+                  icon: ShieldCheck,
+                },
+              ]
+            : []),
         ];
   return (
     <div className="app-shell">

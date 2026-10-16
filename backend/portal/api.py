@@ -110,14 +110,17 @@ def login(body: Login, request: Request):
 
 @router.get("/me")
 def me(user: Identity = Depends(identity)):
+    from portal.access import is_owner
+
     return {
+        "account_id": user.user_id,
         "organisation": public_hospital(user.hospital),
         "hospital": public_hospital(user.hospital),
         "site_ids": list(user.site_ids),
         "site": (
             site_access(user.participant["site_id"], user) if user.participant else None
         ),
-        "membership": user.membership,
+        "membership": {**user.membership, "platform_owner": is_owner(user)},
         "participant": user.participant,
     }
 
