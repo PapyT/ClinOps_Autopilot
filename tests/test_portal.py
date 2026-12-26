@@ -47,6 +47,84 @@ def payload():
     return {"body": "My symptoms are worse", "idempotency_key": str(uuid4())}
 
 
+@pytest.mark.parametrize("path,body", [
+    ("/login", {"organisation_id": "SYNTHETIC-PRIVATE", "identifier": "test",
+                "password": "SYNTHETIC-PRIVATE"}),
+    ("/password-recovery/complete", {"token_hash": "SYNTHETIC-PRIVATE",
+                                    "password": "SECRET"}),
+    ("/reports", {"body": {"text": "SYNTHETIC-PRIVATE"},
+                  "idempotency_key": "SYNTHETIC-PRIVATE"}),
+    ("/reports", {"body": "fictional", "idempotency_key": str(uuid4()),
+                  "SYNTHETIC-PRIVATE": "SECRET"}),
+])
+def test_validation_errors_do_not_echo_sensitive_input(client, path, body):
+    response = client.post("/api/v2" + path, json=body)
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Invalid request. Check the required fields and their format."
+    }
+    assert "SYNTHETIC-PRIVATE" not in response.text
+    assert "SECRET" not in response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_unexpected_errors_hide_exception_details_and_private_paths(client, monkeypatch, caplog):
+    def fail(*args, **kwargs):
+        raise RuntimeError("SYNTHETIC-PRIVATE-EXCEPTION")
+    monkeypatch.setattr(api, "one", fail)
+    response = client.get("/api/v2/organisation/SYNTHETIC-PRIVATE-PATH")
+    assert response.status_code == 503
+    assert "SYNTHETIC-PRIVATE" not in response.text
+    assert "SYNTHETIC-PRIVATE" not in caplog.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
+@pytest.mark.parametrize("text_permission,media_permission,attachments,expected_text,expected_media", [
+    ("", "", True, False, False),
+    ("invalid", "", False, False, False),
+    ("other", "", False, False, False),
+    ("approved-invalid", "", False, False, False),
+    ("approved", "", True, False, False),
+    ("approved", "", False, True, False),
+    ("approved", "approved", True, True, True),
+])
+def test_worker_external_ai_requires_organisation_approval(
+    monkeypatch, text_permission, media_permission, attachments, expected_text, expected_media
+):
+    values = {"approved": H, "other": str(uuid4()), "approved-invalid": H + ",invalid"}
+    monkeypatch.setenv("CLINOPS_AI_ALLOWED_ORGANISATION_IDS", values.get(text_permission, text_permission))
+    monkeypatch.setenv("CLINOPS_AI_MEDIA_ALLOWED_ORGANISATION_IDS", values.get(media_permission, media_permission))
+    db = MagicMock()
+    db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value.data = (
+        [{"id": "fixture", "filename": "fixture.txt"}] if attachments else []
+    )
+    monkeypatch.setattr(worker, "supabase", db)
+    rows = {
+        "clinops_messages": {"id": MID, "body": "Fictional report"},
+        "clinops_cases": {"trial_id": PID, "urgency": "Unassessed"},
+        "clinops_trials": {"name": "Fictional trial"},
+    }
+    monkeypatch.setattr(worker, "one", lambda table, **filters: rows[table])
+    text_call = MagicMock(return_value=Assessment(summary="Fictional assessment", severity="Mild"))
+    media_call = MagicMock(return_value="Fictional attachment")
+    monkeypatch.setattr(worker, "ai_text", text_call)
+    monkeypatch.setattr(worker, "media_text", media_call)
+    worker.process({"id": CID, "hospital_id": H, "case_id": CID,
+                    "message_id": MID, "lease_token": str(uuid4())})
+    assert text_call.called == expected_text
+    assert media_call.called == expected_media
+    rpc, args = db.rpc.call_args.args
+    assert rpc == "clinops_complete_assessment"
+    if not expected_text:
+        assert args["assessment"]["severity"] == "Unassessed"
+        assert not args["assessment"]["response_draft"]
+        assert args["transcription"] == ""
+
+
 def test_worker_shutdown_stops_claiming_between_queues(monkeypatch):
     import threading
 
@@ -601,6 +679,32 @@ def test_ai_rejects_truncated_refused_or_invalid_assessment(monkeypatch, respons
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
     with pytest.raises(ValueError):
         worker.ai_text("Synthetic report", {"name": "Test"})
+
+
+def test_groq_json_validation_failure_routes_to_manual_review(monkeypatch, caplog):
+    import httpx
+
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.host)
+        return httpx.Response(400, json={"error": {
+            "code": "json_validate_failed",
+            "message": "synthetic provider detail must not be logged",
+        }})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), trust_env=False)
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setenv("CLINOPS_AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setenv("MISTRAL_API_KEY", "mistral-test")
+    result = worker.ai_text("Synthetic report", {"name": "Test"})
+    assert result.severity == result.urgency == result.category == "Unassessed"
+    assert result.expectedness == "Unknown"
+    assert "Manual assessment required" in result.uncertainties[0]
+    assert not result.response_draft
+    assert calls == ["api.groq.com"]
+    assert "synthetic provider detail" not in caplog.text
 
 
 def test_ai_429_has_no_silent_failover_and_diagnostic_hides_secrets(
